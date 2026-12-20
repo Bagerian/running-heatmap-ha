@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.0
+
+- New setting, Records from: personal records, speed stats and record progression only use runs from this month on. Set to 2026-05.
+- Records page: dates link to the activity on Strava or Garmin. Pace and activity name columns removed. Cards without data are hidden.
+- Records page: removed average pace per month, longest break, early bird / night owl, favourite time of day and double days. The last 12 months calendar is full width.
+
 ## 2.3.0
 
 - New Records page: your 5 best efforts from 400 m to the marathon, longest run, top speeds, pace by run length, negative splits, speed per activity type, six charts and fun stats.

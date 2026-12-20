@@ -27,6 +27,7 @@ When the key expires, the heatmap shows a message. Create a new key and enter it
 | Setting | What it does |
 |---|---|
 | Garmin API key | Turns on the import of new activities. |
+| Records from | Month from which runs count for personal records and speed stats, for example `2026-05`. Empty uses all runs. |
 | Update every (hours) | How often to check for new activities. `0` turns the schedule off. |
 | Map detail | 12 to 17. Higher is sharper when zoomed in, but needs several times more time, memory and disk space per step. The app lowers it by itself when memory is short. |
 | Include walks / rides | Adds those activity types. |
@@ -36,7 +37,7 @@ Restart the app after changing a setting.
 
 ## Records
 
-The **Records** page shows your best efforts, speed stats, charts and fun stats. Records are for runs only.
+The **Records** page shows your best efforts, speed stats, charts and fun stats. Records are for runs only. Personal records and speed stats use runs from the **Records from** month on, because older recordings can be less accurate. Longest run, longest time on feet, most climbing, the charts and the fun stats use all runs.
 
 Times come from GPS, so they can differ by a few seconds from Strava or Garmin. Efforts faster than the world record or slower than 15 min/km are treated as GPS errors and left out. After an update from an older version, keep the Strava ZIP in the share folder until the Records page no longer says that runs have no times.
 

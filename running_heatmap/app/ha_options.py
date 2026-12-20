@@ -80,6 +80,7 @@ def build_config(options: dict) -> Config:
     return Config(
         activities_dir=str(STRAVA_DIR),
         activity_type_profiles=profiles,
+        records_from=options.get("records_from") or "",
         max_zoom=int(options.get("max_detail") or 15),
     )
 

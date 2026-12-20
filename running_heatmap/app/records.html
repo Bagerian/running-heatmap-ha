@@ -20,14 +20,13 @@
   td, th { padding: 4px 6px 4px 0; text-align: left; white-space: nowrap; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  td.name { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
   .empty { color: var(--muted); }
   .tile .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .tile .label { color: var(--muted); font-size: 12px; }
   .tile .extra { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .chart { position: relative; height: 260px; }
-  .cal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 11px); gap: 3px; overflow-x: auto; padding-bottom: 4px; }
-  .cal span { width: 11px; height: 11px; border-radius: 2px; background: #262626; }
+  .cal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(8px, 1fr); gap: 3px; overflow-x: auto; padding-bottom: 4px; }
+  .cal span { aspect-ratio: 1; max-height: 22px; border-radius: 2px; background: #262626; }
   .scale { display: flex; gap: 3px; align-items: center; color: var(--muted); font-size: 12px; margin-top: 6px; }
   .scale span { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
   @media (max-width: 500px) { .wide { grid-template-columns: 1fr; } }
@@ -59,10 +58,9 @@ const fmtPace = s => s && isFinite(s) ? `${fmtTime(s)} /km` : "—";
 const fmtKm = (km, d = 1) => `${km.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d })} km`;
 const fmtDate = iso => new Date(iso.length > 10 ? iso : iso + "T12:00").toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 const fmtClock = m => `${two(Math.floor(m / 60) % 24)}:${two(Math.round(m % 60))}`;
-const link = a => el("a", { href: LINKS[a.source](a.id), target: "_blank", rel: "noopener", title: a.name }, a.name || a.type);
+const link = a => el("a", { href: LINKS[a.source](a.id), target: "_blank", rel: "noopener", title: `${a.name || a.type} · open on ${a.source === "strava" ? "Strava" : "Garmin"}` }, fmtDate(a.date));
 
 function table(head, rows) {
-  if (!rows.length) return el("p", { class: "empty" }, "No data yet.");
   return el("table", {},
     el("thead", {}, el("tr", {}, ...head.map(h => el("th", { class: h.num ? "num" : "" }, h.label)))),
     el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map((v, i) => el("td", { class: head[i].num ? "num" : head[i].cls || "" }, v))))));
@@ -70,44 +68,43 @@ function table(head, rows) {
 function tile(label, value, extra) {
   return el("div", { class: "card tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), extra ? el("div", { class: "extra" }, ...[].concat(extra)) : null);
 }
-const section = (title, ...kids) => [el("h2", {}, title), ...kids];
+
+// Cards and tiles without data are left out, and so is a section with nothing in it.
+const card = (title, rows, head) => rows.length ? el("div", { class: "card" }, el("h3", {}, title), table(head, rows)) : null;
+const grid = (...items) => items.some(Boolean) ? el("div", { class: "grid" }, ...items.filter(Boolean)) : null;
+const section = (title, body) => body ? [el("h2", {}, title), body] : [];
+const since = d => d.records_from ? ` since ${new Date(d.records_from + "-15").toLocaleDateString(undefined, { year: "numeric", month: "long" })}` : "";
 
 function records(d) {
-  return section("Personal records (runs)", el("div", { class: "grid" }, ...d.efforts.map(e => el("div", { class: "card" },
-    el("h3", {}, e.name),
-    table([{ label: "#" }, { label: "Time", num: 1 }, { label: "Pace", num: 1 }, { label: "Date" }, { label: "Run", cls: "name" }],
-      e.top.map((t, i) => [String(i + 1), fmtTime(t.secs), fmtPace(t.pace), fmtDate(t.date), link(t)]))))));
+  return section(`Personal records (runs${since(d)})`, grid(...d.efforts.map(e =>
+    card(e.name, e.top.map((t, i) => [String(i + 1), fmtTime(t.secs), link(t)]),
+      [{ label: "#" }, { label: "Time", num: 1 }, { label: "Date" }]))));
 }
 
 function longest(d) {
   const show = { km: v => fmtKm(v, 2), s: v => fmtTime(v), m: v => `${Math.round(v).toLocaleString()} m` };
-  return [el("div", { class: "grid", style: "margin-top:12px" }, ...d.longest.map(l =>
-    tile(l.label, show[l.unit](l.value), [fmtDate(l.activity.date), " · ", link(l.activity)])))];
+  const g = grid(...d.longest.map(l => tile(l.label, show[l.unit](l.value), link(l.activity))));
+  if (g) g.style.marginTop = "12px";
+  return g ? [g] : [];
 }
 
 function speed(d) {
   const s = d.speed, ns = s.negative_splits;
-  return section("Speed",
-    el("div", { class: "grid" },
-      el("div", { class: "card" }, el("h3", {}, "Top speed (fastest 100 m)"),
-        table([{ label: "km/h", num: 1 }, { label: "Pace", num: 1 }, { label: "Date" }, { label: "Run", cls: "name" }],
-          s.top_speed.map(t => [t.kmh.toFixed(1), fmtPace(t.secs * 10), fmtDate(t.date), link(t)]))),
-      el("div", { class: "card" }, el("h3", {}, "Fastest whole run (5 km or more)"),
-        table([{ label: "Pace", num: 1 }, { label: "Distance", num: 1 }, { label: "Date" }, { label: "Run", cls: "name" }],
-          s.fastest_pace.map(t => [fmtPace(t.pace), fmtKm(t.km), fmtDate(t.date), link(t)]))),
-      el("div", { class: "card" }, el("h3", {}, "Usual pace by run length"),
-        table([{ label: "Length" }, { label: "Runs", num: 1 }, { label: "Average pace", num: 1 }],
-          s.pace_by_length.map(b => [b.to > 100 ? `${b.from}+ km` : `${b.from}–${b.to} km`, String(b.runs), fmtPace(b.pace)]))),
-      el("div", { class: "card" }, el("h3", {}, "Speed per activity type"),
-        table([{ label: "Type" }, { label: "Count", num: 1 }, { label: "Average", num: 1 }, { label: "Top", num: 1 }],
-          s.by_type.map(t => [t.type, String(t.count), `${t.avg_kmh.toFixed(1)} km/h`, t.top_kmh ? `${t.top_kmh.toFixed(1)} km/h` : "—"]))),
-      tile("Negative splits", ns.of ? `${Math.round(ns.faster / ns.of * 100)}%` : "—",
-        ns.of ? `${ns.faster} of ${ns.of} runs of 3 km or more had a faster second half` : "Needs runs with times")));
+  return section(`Speed (runs${since(d)})`, grid(
+    card("Top speed (fastest 100 m)", s.top_speed.map(t => [`${t.kmh.toFixed(1)} km/h`, link(t)]),
+      [{ label: "Speed", num: 1 }, { label: "Date" }]),
+    card("Fastest whole run (5 km or more)", s.fastest_pace.map(t => [fmtPace(t.pace), fmtKm(t.km), link(t)]),
+      [{ label: "Pace", num: 1 }, { label: "Distance", num: 1 }, { label: "Date" }]),
+    card("Usual pace by run length", s.pace_by_length.map(b => [b.to > 100 ? `${b.from}+ km` : `${b.from}–${b.to} km`, String(b.runs), fmtPace(b.pace)]),
+      [{ label: "Length" }, { label: "Runs", num: 1 }, { label: "Average pace", num: 1 }]),
+    card("Speed per activity type", s.by_type.map(t => [t.type, String(t.count), `${t.avg_kmh.toFixed(1)} km/h`, t.top_kmh ? `${t.top_kmh.toFixed(1)} km/h` : "—"]),
+      [{ label: "Type" }, { label: "Count", num: 1 }, { label: "Average", num: 1 }, { label: "Top", num: 1 }]),
+    ns.of ? tile("Negative splits", `${Math.round(ns.faster / ns.of * 100)}%`, `${ns.faster} of ${ns.of} runs of 3 km or more had a faster second half`) : null));
 }
 
 function fun(d) {
   const f = d.fun;
-  if (!f.km_all) return [];
+  if (!f || !f.km_all) return [];
   const around = [["marathons", 42.195, "of a marathon"], ["times Poland from north to south", 650, "of Poland from north to south"],
     ["times around the Earth", 40075, "of the way around the Earth"], ["times the way to the Moon", 384400, "of the way to the Moon"]]
     .map(([many, km, part]) => [f.km_all / km, many, part]).filter(([r]) => r >= 0.01)
@@ -119,26 +116,24 @@ function fun(d) {
     tile("Time on your feet", `${Math.floor(f.secs / 86400)} d ${Math.floor(f.secs % 86400 / 3600)} h`, `${Math.round(f.secs / 3600).toLocaleString()} hours`),
     tile("Longest streak", `${f.streak_days.count} days`, range(f.streak_days)),
     tile("Longest weekly streak", `${f.streak_weeks.count} weeks`, range(f.streak_weeks)),
-    tile("Longest break", `${f.longest_break.days.toLocaleString()} days`, `${fmtDate(f.longest_break.from)} – ${fmtDate(f.longest_break.to)}`),
     tile("Biggest week", fmtKm(f.biggest_week.km), `Week of ${fmtDate(f.biggest_week.start)}`),
     tile("Biggest month", fmtKm(f.biggest_month.km), new Date(f.biggest_month.month + "-15").toLocaleDateString(undefined, { year: "numeric", month: "long" })),
-    tile("Early bird / night owl", `${f.early_runs} / ${f.late_runs}`, "Runs started before 7:00 / after 21:00"),
-    f.earliest_start ? tile("Earliest start", fmtClock(f.earliest_start.minutes), [fmtDate(f.earliest_start.activity.date), " · ", link(f.earliest_start.activity)]) : null,
-    f.latest_finish ? tile("Latest finish", fmtClock(f.latest_finish.minutes), [fmtDate(f.latest_finish.activity.date), " · ", link(f.latest_finish.activity)]) : null,
+    f.earliest_start ? tile("Earliest start", fmtClock(f.earliest_start.minutes), link(f.earliest_start.activity)) : null,
+    f.latest_finish ? tile("Latest finish", fmtClock(f.latest_finish.minutes), link(f.latest_finish.activity)) : null,
     tile("Favourite weekday", f.weekdays[0][0], f.weekdays.map(([d, n]) => `${d.slice(0, 3)} ${n}`).join(" · ")),
-    tile("Favourite time of day", f.day_parts[0][0], f.day_parts.map(([p, n]) => `${p} ${n}`).join(" · ")),
-    tile("Double days", String(f.double_days), "Days with two or more activities"),
     f.usual_km ? tile("Usual run distance", `${f.usual_km[0]} km`, `${f.usual_km[1]} runs of about that length`) : null,
-    f.coldest ? tile("Coldest", `${f.coldest.temp} °C`, [fmtDate(f.coldest.date), " · ", link(f.coldest)]) : null,
-    f.hottest ? tile("Hottest", `${f.hottest.temp} °C`, [fmtDate(f.hottest.date), " · ", link(f.hottest), ". Watch thermometers read warm."]) : null,
-    f.highest_hr ? tile("Highest average heart rate", `${f.highest_hr.hr} bpm`, [fmtDate(f.highest_hr.date), " · ", link(f.highest_hr)]) : null,
+    f.coldest ? tile("Coldest", `${f.coldest.temp} °C`, link(f.coldest)) : null,
+    f.hottest ? tile("Hottest", `${f.hottest.temp} °C`, [link(f.hottest), ". Watch thermometers read warm."]) : null,
+    f.highest_hr ? tile("Highest average heart rate", `${f.highest_hr.hr} bpm`, link(f.highest_hr)) : null,
   ];
-  return section("Fun stats", el("div", { class: "grid" }, ...t.filter(Boolean)));
+  return section("Fun stats", grid(...t));
 }
 
 function chartCard(title, id, extra) {
   return el("div", { class: "card" }, el("h3", {}, title), extra || el("div", { class: "chart" }, el("canvas", { id, role: "img", "aria-label": title })));
 }
+
+function fullWidth(e) { e.style.gridColumn = "1 / -1"; return e; }
 
 function charts(d) {
   const c = d.charts;
@@ -157,9 +152,8 @@ function charts(d) {
     chartCard("Distance per month", "c-monthly"),
     chartCard("Year against year", "c-years"),
     chartCard("Record progression (pace)", "c-progress"),
-    chartCard("Average running pace per month", "c-pace"),
-    chartCard("Last 12 months", null, cal),
-    chartCard("Run lengths", "c-lengths")));
+    chartCard("Run lengths", "c-lengths"),
+    fullWidth(chartCard("Last 12 months", null, cal))));
 }
 
 function drawCharts(d) {
@@ -189,14 +183,10 @@ function drawCharts(d) {
 
   const names = Object.keys(c.progression);
   new Chart($("c-progress"), { type: "line",
-    data: { datasets: names.map((n, i) => ({ label: n, data: c.progression[n].map(([x, y]) => ({ x: new Date(x).getTime(), y })), stepped: true,
+    data: { datasets: names.filter(n => c.progression[n].length).map((n, i) => ({ label: n, data: c.progression[n].map(([x, y]) => ({ x: new Date(x).getTime(), y })), stepped: true,
       borderColor: SLOTS[i], backgroundColor: SLOTS[i], borderWidth: 2, pointRadius: 4 })) },
     options: { scales: { x: { type: "linear", ticks: { maxTicksLimit: 8, callback: v => new Date(v).toLocaleDateString(undefined, { month: "short", year: "2-digit" }) } }, y: paceAxis },
       plugins: { tooltip: { callbacks: { title: x => fmtDate(new Date(x[0].raw.x).toISOString().slice(0, 10)), label: x => `${x.dataset.label}: ${fmtPace(x.raw.y)}` } } } } });
-
-  new Chart($("c-pace"), { type: "line",
-    data: { labels: c.pace_trend.months.map(month), datasets: [{ label: "Pace", data: c.pace_trend.pace, borderColor: SLOTS[0], backgroundColor: SLOTS[0], borderWidth: 2, pointRadius: 3, spanGaps: false }] },
-    options: { scales: { y: paceAxis }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => fmtPace(x.raw) } } } } });
 
   new Chart($("c-lengths"), { type: "bar",
     data: { labels: c.lengths.map(b => b.to > 100 ? `${b.from}+` : `${b.from}–${b.to}`), datasets: [{ label: "Runs", data: c.lengths.map(b => b.runs), backgroundColor: SLOTS[0], borderRadius: 4 }] },

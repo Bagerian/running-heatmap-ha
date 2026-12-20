@@ -2,6 +2,9 @@ configuration:
   garmin_api_key:
     name: Garmin API key
     description: Adds new activities by itself. Create the key at connect.garmin.com under Settings > Personal API Key. Leave empty if you only use a Strava export.
+  records_from:
+    name: Records from
+    description: Personal records and speed stats only use runs from this month on, for example 2026-05. Older recordings can be less accurate. Leave empty to use all runs.
   update_every_hours:
     name: Update every (hours)
     description: How often to look for new Garmin activities. 0 means only when the app starts or you press Update now.

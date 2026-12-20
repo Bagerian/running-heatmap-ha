@@ -71,15 +71,19 @@ def build(config: Config) -> dict:
         )
     acts.sort(key=lambda a: a["start"])
     runs = [a for a in acts if a["run"]]
+    since = date.fromisoformat(f"{config.records_from}-01") if config.records_from else date.min
+    recent = [a for a in acts if a["day"] >= since]
+    recent_runs = [a for a in recent if a["run"]]
     return {
+        "records_from": config.records_from,
         "count": len(acts),
         "runs": len(runs),
-        "without_times": sum(1 for a in runs if not a["stats"].get("best")),
-        "efforts": _efforts(runs),
+        "without_times": sum(1 for a in recent_runs if not a["stats"].get("best")),
+        "efforts": _efforts(recent_runs),
         "longest": _longest(runs),
-        "speed": _speed(acts, runs),
+        "speed": _speed(recent, recent_runs),
         "fun": _fun(acts, runs),
-        "charts": _charts(acts, runs),
+        "charts": _charts(acts, recent_runs),
         "colours": {kind: colour for kind, _, colour in layer_panel.ROUTE_TYPES},
     }
 
@@ -226,17 +230,10 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
     if not acts:
         return {}
     days = sorted({a["day"] for a in acts})
-    per_day = Counter(a["day"] for a in acts)
 
     streak = _longest_streak(days, timedelta(days=1))
     weeks = sorted({d - timedelta(days=d.weekday()) for d in days})
     week_streak = _longest_streak(weeks, timedelta(weeks=1))
-    gap = (
-        max(((b - a).days - 1, a, b) for a, b in zip(days, days[1:], strict=False))
-        if len(days) > 1
-        else (0, days[0], days[0])
-    )
-
     km_week: dict[date, float] = defaultdict(float)
     km_month: dict[str, float] = defaultdict(float)
     for a in acts:
@@ -257,17 +254,6 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
     latest = max(zip(finishes, runs, strict=True), key=lambda x: x[0], default=None)
     earliest = min(minutes, key=lambda x: x[0], default=None)
 
-    def part(h: int) -> str:
-        return (
-            "Morning"
-            if 5 <= h < 12
-            else "Afternoon"
-            if h < 17
-            else "Evening"
-            if h < 22
-            else "Night"
-        )  # noqa: PLR2004
-
     lengths = Counter(round(a["km"]) for a in runs if a["km"] >= 1)
     with_temp = [a for a in acts if a["stats"].get("temp")]
     with_hr = [a for a in runs if a["stats"].get("hr")]
@@ -282,15 +268,8 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
         "secs": sum(a["secs"] for a in acts),
         "streak_days": streak,
         "streak_weeks": week_streak,
-        "longest_break": {
-            "days": gap[0],
-            "from": gap[1].isoformat(),
-            "to": gap[2].isoformat(),
-        },
         "biggest_week": {"start": big_week[0].isoformat(), "km": big_week[1]},
         "biggest_month": {"month": big_month[0], "km": big_month[1]},
-        "early_runs": sum(1 for m, _ in minutes if m < 7 * 60),
-        "late_runs": sum(1 for m, _ in minutes if m >= 21 * 60),
         "earliest_start": {"minutes": earliest[0], "activity": when(earliest[1])}
         if earliest
         else None,
@@ -298,8 +277,6 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
         if latest
         else None,
         "weekdays": Counter(a["start"].strftime("%A") for a in acts).most_common(),
-        "day_parts": Counter(part(a["start"].hour) for a in acts).most_common(),
-        "double_days": sum(1 for n in per_day.values() if n > 1),
         "usual_km": lengths.most_common(1)[0] if lengths else None,
         "coldest": _ref(
             min(with_temp, key=lambda a: a["stats"]["temp"][2]),
@@ -352,7 +329,8 @@ def _months(first: date, last: date) -> list[str]:
     return out
 
 
-def _charts(acts: list[dict], runs: list[dict]) -> dict:
+def _charts(acts: list[dict], recent_runs: list[dict]) -> dict:
+    runs = [a for a in acts if a["run"]]
     if not acts:
         return {}
     today = date.today()
@@ -374,7 +352,7 @@ def _charts(acts: list[dict], runs: list[dict]) -> dict:
     progression = {}
     for name in ("1 km", "5 km", "10 km"):
         best, points = None, []
-        for a in runs:
+        for a in recent_runs:
             s = _best(a, name)
             if s and (best is None or s < best):
                 best = s
@@ -382,21 +360,6 @@ def _charts(acts: list[dict], runs: list[dict]) -> dict:
                     [a["day"].isoformat(), round(s / DISTANCES[name] * 1000, 1)]
                 )
         progression[name] = points
-
-    run_months = _months(runs[0]["day"], runs[-1]["day"]) if runs else []
-    month_runs: dict[str, list] = defaultdict(lambda: [0.0, 0.0])
-    for a in runs:
-        if a["secs"] and a["km"]:
-            mr = month_runs[a["day"].strftime("%Y-%m")]
-            mr[0] += a["secs"]
-            mr[1] += a["km"]
-    pace_trend = {
-        "months": run_months,
-        "pace": [
-            round(month_runs[m][0] / month_runs[m][1]) if m in month_runs else None
-            for m in run_months
-        ],
-    }
 
     day_km: dict[str, float] = defaultdict(float)
     for a in acts:
@@ -413,7 +376,6 @@ def _charts(acts: list[dict], runs: list[dict]) -> dict:
         "monthly": monthly,
         "years": {str(y): pts for y, pts in sorted(years.items())},
         "progression": progression,
-        "pace_trend": pace_trend,
         "calendar": {
             "today": today.isoformat(),
             "km": {d: round(k, 1) for d, k in day_km.items()},

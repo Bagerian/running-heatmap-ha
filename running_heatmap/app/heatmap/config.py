@@ -97,6 +97,10 @@ class Config:
     date_from: str | None = None
     date_to: str | None = None
 
+    # Records and speed stats only use runs from this month on ("2026-05").
+    # Older recordings may be too inaccurate. Empty = all.
+    records_from: str = ""
+
     # --- Geographic filter --------------------------------------------------
     # Manual home center. None = auto-detected from densest start-point cluster.
     # Only used when radius_km or track_clip_radius_km is set.
