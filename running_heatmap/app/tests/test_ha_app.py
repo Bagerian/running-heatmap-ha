@@ -57,7 +57,9 @@ class FakeGarmin:
         status: int = 200,
         indoor: set[int] = frozenset(),
         page: int = 20,
+        refused: set[int] = frozenset(),
     ) -> None:
+        self.refused = refused
         self.days_ago, self.no_file, self.status, self.indoor, self.page = days_ago, no_file, status, indoor, page
         self.downloads: list[str] = []
         self.since: list[str] = []
@@ -79,7 +81,12 @@ class FakeGarmin:
             items = [self._item(d) for d in self.days_ago if self._day(d).isoformat() >= since]
             return httpx.Response(200, json=items[int(q["start"]) :][: min(int(q["limit"]), self.page)])
         number = int(path.rsplit("/", 1)[1])
+        # Garmin sends this type and refuses requests that do not list it.
+        if "application/x-zip-compressed" not in request.headers["Accept"]:
+            return httpx.Response(406)
         self.downloads.append(str(number))
+        if number in self.refused:
+            return httpx.Response(406)
         return httpx.Response(404) if number in self.no_file else httpx.Response(
             200, content=_garmin_zip(0 if number in self.indoor else 0.01)
         )
@@ -178,6 +185,10 @@ class GarminTests(unittest.TestCase):
         server = FakeGarmin([1, 2, 3], no_file={1002})
         self.assertEqual(self._sync(server), 2)
         self.assertEqual(self._sync(server), 0)
+
+    def test_one_refused_download_does_not_stop_the_rest(self) -> None:
+        self.assertEqual(self._sync(FakeGarmin([1, 2, 3], refused={1001})), 2)
+        self.assertEqual(self._sync(FakeGarmin([1, 2, 3])), 1)  # tried again later
 
     def test_clear_errors(self) -> None:
         with self.assertRaises(garmin.GarminAuthError):

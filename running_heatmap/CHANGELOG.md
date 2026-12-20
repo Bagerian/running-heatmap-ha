@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+
+- Fixed: Garmin refused every download with "406 Not Acceptable".
+- One activity that can't be downloaded no longer stops the others. It is tried again at the next update.
+
 ## 2.1.0
 
 - Activities without GPS are left out everywhere. Only their number is remembered, so they are never downloaded again.

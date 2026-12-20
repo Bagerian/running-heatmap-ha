@@ -44,9 +44,13 @@ TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 SEARCH_PATH = "/activitylist-service/activities/search/activities"
 DOWNLOAD_PATH = "/download-service/files/activity/{id}"
 
+# Exactly what Garmin's own client sends. Anything less gets "406 Not Acceptable".
+DOWNLOAD_ACCEPT = "application/zip, application/x-zip-compressed, application/octet-stream"
+
 PAGE_SIZE = 20
 MAX_PAGES = 500
 MAX_ATTEMPTS = 5
+MAX_FAILED = 10  # give up on downloads after this many refusals
 REQUEST_PAUSE_S = 0.5
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 NO_FILE_STATUSES = {400, 404, 410, 422}
@@ -163,7 +167,13 @@ class GarminClient:
         return list(found.values())
 
     def download(self, activity_id: str) -> bytes:
-        return self._get(DOWNLOAD_PATH.format(id=activity_id), accept="application/zip, application/octet-stream").content
+        path = DOWNLOAD_PATH.format(id=activity_id)
+        try:
+            return self._get(path, accept=DOWNLOAD_ACCEPT).content
+        except httpx.HTTPStatusError as err:
+            if err.response.status_code != 406:  # noqa: PLR2004
+                raise
+            return self._get(path, accept="*/*").content
 
 
 # --------------------------------------------------------------------------- #
@@ -292,6 +302,7 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
         since = max(first, newest - timedelta(days=OVERLAP_DAYS))
 
     n_new = 0
+    failed: list[int] = []
     with GarminClient(api_key) as client:
         listing = [a for a in client.list_activities(since) if a.get("startTimeLocal") or a.get("startTimeGMT")]
         log.info("Garmin: %d activities since %s", len(listing), since)
@@ -311,7 +322,12 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
                     track = unpack(client.download(e["id"]))
                 except httpx.HTTPStatusError as err:
                     if err.response.status_code not in NO_FILE_STATUSES:
-                        raise
+                        # Try this one again next time, and carry on with the rest.
+                        log.warning("Garmin answered %d for activity %s", err.response.status_code, e["id"])
+                        failed.append(err.response.status_code)
+                        if len(failed) >= MAX_FAILED:
+                            break
+                        continue
                     track = None
                 if track is None:
                     _skip(index, e)  # manual entries have no recording
@@ -330,7 +346,7 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
             _write_json(cache_dir / "index.json", list(index.values()))
 
     _write_json(cache_dir / "state.json", {"since": first.isoformat()})
-    log.info("Garmin: added %d new activities", n_new)
+    log.info("Garmin: added %d new activities, %d could not be downloaded", n_new, len(failed))
     return n_new
 
 
