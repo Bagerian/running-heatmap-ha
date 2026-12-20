@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.0
+
+- Records: new look for Usual pace by run length and Speed per activity type, with a bar per row.
+- Charts: always two per row, so Record progression sits next to Run lengths.
+- Fun stats: Biggest month is now a big card with the 2nd and 3rd biggest months under it; Time on your feet moved to the tiles.
+- Total distance: distances already covered are shown as ticks, and only the next one gets a progress bar.
+- Biggest week shows its dates, e.g. "24 – 30 Aug 2026".
+
 ## 2.6.0
 
 - Fun stats: new look. Total distance, climbing and time on your feet are shown big at the top, with bars for how far your distance would take you and a mountain for each Everest climbed. The other stats are compact tiles with icons.

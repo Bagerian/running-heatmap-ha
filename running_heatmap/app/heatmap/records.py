@@ -251,7 +251,7 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
         km_week[a["day"] - timedelta(days=a["day"].weekday())] += a["km"]
         km_month[a["day"].strftime("%Y-%m")] += a["km"]
     big_week = max(km_week.items(), key=lambda kv: kv[1])
-    big_month = max(km_month.items(), key=lambda kv: kv[1])
+    big_months = sorted(km_month.items(), key=lambda kv: kv[1], reverse=True)[:3]
 
     minutes = [(a["start"].hour * 60 + a["start"].minute, a) for a in runs]
     finishes = [
@@ -282,7 +282,7 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
         "streak_days": streak,
         "streak_weeks": week_streak,
         "biggest_week": {"start": big_week[0].isoformat(), "km": big_week[1]},
-        "biggest_month": {"month": big_month[0], "km": big_month[1]},
+        "biggest_months": [{"month": m, "km": km} for m, km in big_months],
         "earliest_start": {"minutes": earliest[0], "activity": when(earliest[1])}
         if earliest
         else None,
