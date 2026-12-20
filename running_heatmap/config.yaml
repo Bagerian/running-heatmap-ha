@@ -1,5 +1,5 @@
 name: Running Heatmap
-version: "2.0.0"
+version: "2.1.0"
 slug: running_heatmap
 description: Interactive heatmap of your runs, hikes and rides from Garmin Connect and a Strava export
 url: https://github.com/Bagerian/running-heatmap-ha
@@ -18,7 +18,6 @@ map:
 # Large, and rebuilt automatically after a restore.
 backup_exclude:
   - "outputs/*"
-  - "cache/tracks/*"
 options:
   garmin_api_key: ""
   update_every_hours: 24

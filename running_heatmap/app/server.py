@@ -22,6 +22,8 @@ from urllib.parse import urlsplit
 
 import ha_options
 from heatmap import configure_logging
+from heatmap import garmin_test
+from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
 from heatmap.admin import reimport_garmin
 from heatmap.admin import set_excluded
@@ -39,7 +41,11 @@ PORT = int(os.environ.get("HEATMAP_PORT") or 8099)
 ALLOWED_CLIENTS = {"172.30.32.2", "127.0.0.1"}
 MAX_BODY = 1_000_000
 
-PAGES = {"/": APP_DIR / "shell.html", "/activities.html": APP_DIR / "heatmap" / "admin.html"}
+PAGES = {
+    "/": APP_DIR / "shell.html",
+    "/activities.html": APP_DIR / "heatmap" / "admin.html",
+    "/garmin-test.html": APP_DIR / "garmin_test.html",
+}
 
 
 class Updater:
@@ -131,6 +137,7 @@ class Updater:
             "finished_at": self.finished_at,
             "configured": bool(os.environ.get("GARMIN_API_KEY")) or _has_strava(),
             "strava_note": ha_options.strava_note(),
+            "without_gps": count_without_gps(config),
         }
 
 
@@ -158,6 +165,35 @@ def _friendly(message: str) -> str:
 
 
 updater = Updater(int(options.get("update_every_hours", 24)))
+
+
+class GarminTest:
+    """Temporary: runs the connection check in the background."""
+
+    def __init__(self) -> None:
+        self.running = False
+        self.lines: list[str] = []
+        self.rows: list[dict] = []
+
+    def start(self) -> None:
+        if not self.running:
+            self.running, self.lines, self.rows = True, [], []
+            threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        try:
+            self.rows = garmin_test.run(config, self.lines.append)
+        except Exception as err:
+            log.exception("Garmin test failed")
+            self.lines.append(f"✗ {type(err).__name__}: {err}")
+        finally:
+            self.running = False
+
+    def state(self) -> dict:
+        return {"running": self.running, "lines": list(self.lines), "rows": self.rows}
+
+
+garmin_check = GarminTest()
 
 
 class Handler(HeatmapHandler):
@@ -189,6 +225,8 @@ class Handler(HeatmapHandler):
             self._send(200, "text/html; charset=utf-8", PAGES[path].read_bytes())
         elif path == "/api/status":
             self._send_json(updater.status())
+        elif path == "/api/garmin-test":
+            self._send_json(garmin_check.state())
         elif path == "/api/activities":
             try:
                 self._send_json(list_activities(config))
@@ -218,6 +256,9 @@ class Handler(HeatmapHandler):
 
         if path == "/api/update":
             self._send_json({"ok": updater.request()})
+        elif path == "/api/garmin-test":
+            garmin_check.start()
+            self._send_json({"ok": True})
         elif path == "/api/exclude":
             source, ids = body.get("source"), body.get("ids")
             if source not in ("strava", "garmin") or not isinstance(ids, list):

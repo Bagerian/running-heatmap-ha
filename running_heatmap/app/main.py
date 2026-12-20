@@ -21,7 +21,7 @@ if __name__ == "__main__":
     # httpx logs every request at INFO, which buries the useful lines.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        ha_options.import_strava_export()
+        ha_options.import_strava_export(config)
         run(config)
     except Exception as err:
         logging.getLogger("main").exception("Update failed")

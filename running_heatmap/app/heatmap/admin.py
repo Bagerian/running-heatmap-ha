@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from heatmap.route_store import NO_GPS
+from heatmap.route_store import OK
+from heatmap.route_store import RouteStore
 from heatmap.sources import garmin
 from heatmap.sources import strava_export
 from heatmap.sources.strava_csv import read_activities
-from heatmap.tracks import track_cache_file
 
 if TYPE_CHECKING:
     from heatmap.config import Config
@@ -48,7 +50,7 @@ def _save_overrides(path: Path, data: dict) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _strava_rows(strava_dir: Path) -> list[dict]:
+def _strava_rows(strava_dir: Path, store: RouteStore) -> list[dict]:
     if not (strava_dir / "activities.csv").exists():
         return []
     try:
@@ -56,7 +58,6 @@ def _strava_rows(strava_dir: Path) -> list[dict]:
     except Exception:
         log.exception("Could not read the Strava export")
         return []
-    gps = _gps_cache(strava_dir / "_gps_cache.json")
     rows = []
     for _, r in df.iterrows():
         fn = str(r["Filename"])
@@ -71,19 +72,18 @@ def _strava_rows(strava_dir: Path) -> list[dict]:
                 "moving_time_s": _opt_float(r.get("Moving Time")),
                 "elevation_gain_m": _opt_float(r.get("Elevation Gain")),
                 "has_file": (strava_dir / fn).exists(),
-                "gps": gps.get(fn),
+                "state": store.state(strava_export.route_name(fn)),
             }
         )
     return rows
 
 
-def _garmin_rows(cache_dir: Path, strava_starts: pd.Series | None) -> list[dict]:
-    gps = _gps_cache(cache_dir / "_gps_cache.json")
+def _garmin_rows(cache_dir: Path, store: RouteStore, strava_starts: pd.Series | None) -> list[dict]:
     rows = []
     for e in garmin.read_index(cache_dir):
-        if garmin.in_strava(e, strava_starts):
-            continue  # listed once, as the Strava one
-        path = garmin.track_file(cache_dir, e)
+        # Activities in both are listed once, as the Strava one.
+        if e.get("skip") or garmin.in_strava(e, strava_starts):
+            continue
         rows.append(
             {
                 "source": "garmin",
@@ -94,8 +94,8 @@ def _garmin_rows(cache_dir: Path, strava_starts: pd.Series | None) -> list[dict]
                 "distance_m": _opt_float(e["distance"]),
                 "moving_time_s": _opt_float(e["moving_time"]),
                 "elevation_gain_m": _opt_float(e["elevation_gain"]),
-                "has_file": path is not None and path.exists(),
-                "gps": gps.get(f"garmin-{e['id']}"),
+                "has_file": any((cache_dir / "activities").glob(f"{e['id']}.*")),
+                "state": store.state(garmin.route_name(e["id"])),
             }
         )
     return rows
@@ -111,35 +111,32 @@ def _opt_float(v: object) -> float | None:
     return None if f != f else f  # nan check
 
 
-def _gps_cache(path: Path) -> dict:
-    try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError):
-        return {}
-
-
 def _add_reasons(rows: list[dict], config: Config) -> None:
     """Set r["reason"]: empty when on the map, else why it isn't."""
     types = {str(getattr(t, "value", t)) for t in next(iter(config.resolved_profiles().values()))}
     for r in rows:
-        start = r.pop("gps", None)
+        state, has_file = r.pop("state"), r.pop("has_file")
         if r["excluded"]:
             reason = "Excluded by you"
-        elif not r["has_file"]:
-            reason = "No file"
         elif types and r["type"] not in types:
             reason = f"{r['type'] or 'Unknown'}: type not shown"
-        elif start is None:
-            reason = "Not processed yet"
-        elif start[0] is None or start[2] < config.gps_spread_min_m:
-            reason = "No GPS (indoor)"
-        else:
+        elif state == OK:
             reason = ""
+        else:
+            reason = "File could not be read" if has_file else "No file"
         r["reason"] = reason
 
 
+def count_without_gps(config: Config) -> int:
+    """How many activities are left out because they have no route."""
+    store = RouteStore(config.route_dir())
+    names = {n for n in store.names() if store.state(n) == NO_GPS}
+    names |= {garmin.route_name(e["id"]) for e in garmin.read_index(config.resolved_garmin_cache_dir()) if e.get("skip")}
+    return len(names)
+
+
 def list_activities(config: Config) -> list[dict]:
-    """Return every activity across both sources with current exclude state.
+    """Return every activity with GPS, from both sources, and its exclude state.
 
     The `excluded` flag reflects the merged Config + overrides-file state.
     Toggling in the UI only writes the file, so a row excluded by Config but
@@ -148,8 +145,10 @@ def list_activities(config: Config) -> list[dict]:
     excl_s = set(config.all_excluded_strava_ids())
     excl_g = set(config.all_excluded_garmin_ids())
 
-    rows = _strava_rows(config.resolved_activities_dir())
-    rows += _garmin_rows(config.resolved_garmin_cache_dir(), strava_export.start_times(config))
+    store = RouteStore(config.route_dir())
+    rows = _strava_rows(config.resolved_activities_dir(), store)
+    rows += _garmin_rows(config.resolved_garmin_cache_dir(), store, strava_export.start_times(config))
+    rows = [r for r in rows if r["state"] != NO_GPS]
     for r in rows:
         r["excluded"] = (
             r["id"] in excl_s if r["source"] == "strava" else r["id"] in excl_g
@@ -193,11 +192,10 @@ def reimport_garmin(config: Config, activity_id: str) -> dict:
     if not api_key:
         return {"ok": False, "error": "No Garmin API key is set in the Configuration tab."}
     cache_dir = config.resolved_garmin_cache_dir()
-    garmin.forget_file(cache_dir, activity_id)
-    for suffix in (".fit", ".gpx", ".tcx"):
-        track_cache_file(config.track_cache_path(), f"{activity_id}{suffix}").unlink(missing_ok=True)
+    store = RouteStore(config.route_dir())
+    garmin.forget(cache_dir, store, activity_id)
     with patched_env("HEATMAP_FULL_SYNC", "1"):
-        n = garmin.sync(cache_dir, api_key, strava_export.start_times(config))
+        n = garmin.sync(cache_dir, store, api_key, strava_export.start_times(config))
     return {"ok": True, "downloaded": n}
 
 

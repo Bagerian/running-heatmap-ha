@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from heatmap.constants import EARTH_RADIUS_KM
+from heatmap.route_store import RouteStore
 from heatmap.sources import garmin
 from heatmap.sources import strava_export
 
@@ -176,16 +177,20 @@ def load_all(config: Config) -> tuple[pd.DataFrame, float | None, float | None]:
     Returns (df_all, home_lat, home_lon). Home is detected from the full set
     (independent of activity-type profile).
     """
+    store = RouteStore(config.route_dir())
     strava_dir = config.resolved_activities_dir()
     log.info("Source: strava_export at %s", strava_dir)
     try:
-        df_strava = strava_export.load(strava_dir, excluded_ids=config.all_excluded_strava_ids())
+        df_strava = strava_export.load(strava_dir, store, excluded_ids=config.all_excluded_strava_ids())
     except Exception:
         log.exception("Could not read the Strava export. Continuing without it")
         df_strava = strava_export._empty()
 
     df_garmin = garmin.load(
-        config.resolved_garmin_cache_dir(), config.all_excluded_garmin_ids(), strava_export.start_times(config)
+        config.resolved_garmin_cache_dir(),
+        store,
+        config.all_excluded_garmin_ids(),
+        strava_export.start_times(config),
     )
 
     df = _merge(df_strava, df_garmin)

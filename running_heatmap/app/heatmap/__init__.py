@@ -18,6 +18,7 @@ from heatmap.activities import load_all
 from heatmap.config import Config
 from heatmap.constants import EARTH_RADIUS_KM
 from heatmap.render import build_and_save
+from heatmap.route_store import RouteStore
 from heatmap.routes import save_routes
 from heatmap.sources import garmin
 from heatmap.sources import strava_export
@@ -44,7 +45,9 @@ def sync_garmin(config: Config) -> int:
     if not api_key:
         log.info("No Garmin API key set, skipping Garmin")
         return 0
-    return garmin.sync(config.resolved_garmin_cache_dir(), api_key, strava_export.start_times(config))
+    return garmin.sync(
+        config.resolved_garmin_cache_dir(), RouteStore(config.route_dir()), api_key, strava_export.start_times(config)
+    )
 
 
 def configure_logging(level: int = logging.INFO) -> None:
@@ -282,7 +285,7 @@ def _refresh_routes(config: Config, profiles: dict[str, list[str]]) -> None:
     if runs.empty:
         raise ValueError(f"No activities found for profile {profile!r}")
 
-    tracks = load_tracks(runs, config.track_cache_path())
+    tracks = load_tracks(runs)
     if config.track_clip_radius_km is not None and home_lat is not None and home_lon is not None:
         tracks = _clip_tracks(tracks, home_lat, home_lon, config.track_clip_radius_km * 1000)
     if not tracks:
@@ -377,7 +380,7 @@ def run(config: Config) -> str:
     default_profile = next(iter(profiles))
 
     def load_profile(profile: str) -> list[Track]:
-        tracks = load_tracks(runs_by_profile[profile], config.track_cache_path())
+        tracks = load_tracks(runs_by_profile[profile])
         if not tracks:
             log.warning("profile %r: no tracks, skipping", profile)
             return []

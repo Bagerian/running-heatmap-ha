@@ -15,7 +15,6 @@ import gzip
 import io
 import json
 import logging
-import math
 import os
 import time
 import zipfile
@@ -29,11 +28,14 @@ import pandas as pd
 from tqdm import tqdm
 
 from heatmap.config import ActivityType
-from heatmap.parsers import parse_track
+from heatmap.route_store import NO_GPS
+from heatmap.route_store import OK
 from heatmap.sources import CANONICAL_COLS
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from heatmap.route_store import RouteStore
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +85,7 @@ class GarminClient:
         self._api_key = api_key
         self._client = httpx.Client(base_url=BASE_URL, timeout=timeout, follow_redirects=True)
         self._token: str | None = None
+        self.pages = 0
 
     def __enter__(self) -> Self:
         return self
@@ -127,21 +130,35 @@ class GarminClient:
             return r
         raise RuntimeError("unreachable")
 
+    def connect(self) -> None:
+        """Swap the key for an access token."""
+        r = self._request("POST", TOKEN_PATH, f"ApiKey {self._api_key}", "*/*")
+        self._token = r.text.strip().strip('"')
+
+    def list_page(self, start: int) -> list[dict]:
+        """One page of the newest activities, without a date filter."""
+        r = self._get(SEARCH_PATH, start=start, limit=PAGE_SIZE)
+        return r.json() if r.content else []
+
     def _get(self, path: str, accept: str = "application/json", **params: object) -> httpx.Response:
         if self._token is None:
-            r = self._request("POST", TOKEN_PATH, f"ApiKey {self._api_key}", "*/*")
-            self._token = r.text.strip().strip('"')
+            self.connect()
         return self._request("GET", path, f"Bearer {self._token}", accept, params or None)
 
     def list_activities(self, since: date) -> list[dict]:
         """All activities that started on or after `since`."""
         found: dict[str, dict] = {}
+        position = 0
         for page in range(MAX_PAGES):
-            r = self._get(SEARCH_PATH, start=page * PAGE_SIZE, limit=PAGE_SIZE, startDate=since.isoformat())
+            r = self._get(SEARCH_PATH, start=position, limit=PAGE_SIZE, startDate=since.isoformat())
             batch = r.json() if r.content else []
+            position += len(batch)
             before = len(found)
             found.update({str(a["activityId"]): a for a in batch})
-            if len(batch) < PAGE_SIZE or len(found) == before:
+            self.pages = page + 1
+            # Only an empty page, or one with nothing new, is the end. Garmin
+            # may send fewer than asked for.
+            if len(found) == before:
                 break
         return list(found.values())
 
@@ -172,8 +189,14 @@ def read_index(cache_dir: Path) -> list[dict]:
     return _read_json(cache_dir / "index.json", [])
 
 
-def track_file(cache_dir: Path, entry: dict) -> Path | None:
-    return cache_dir / "activities" / entry["file"] if entry.get("file") else None
+def route_name(activity_id: str) -> str:
+    """Name in the route store."""
+    return f"g-{activity_id}"
+
+
+def has_no_gps(a: dict) -> bool:
+    """Whether Garmin itself says there is no route, so no download is needed."""
+    return a.get("hasPolyline") is False and a.get("startLatitude") is None
 
 
 def _activity_type(a: dict) -> str:
@@ -184,7 +207,7 @@ def _activity_type(a: dict) -> str:
     return key.replace("_", " ").capitalize()
 
 
-def _to_entry(a: dict) -> dict:
+def to_entry(a: dict) -> dict:
     return {
         "id": str(a["activityId"]),
         "name": a.get("activityName") or "",
@@ -197,7 +220,7 @@ def _to_entry(a: dict) -> dict:
     }
 
 
-def _unpack(data: bytes) -> tuple[str, bytes] | None:
+def unpack(data: bytes) -> tuple[str, bytes] | None:
     """(extension, data) of the track inside a Garmin download."""
     candidates = [data]
     if data[:2] == b"PK":
@@ -239,7 +262,7 @@ def in_strava(entry: dict, strava_starts: pd.Series | None) -> bool:
     return False
 
 
-def _start_date(cache_dir: Path, strava_starts: pd.Series | None) -> tuple[date, bool]:
+def start_date(cache_dir: Path, strava_starts: pd.Series | None) -> tuple[date, bool]:
     """(first day to ask for, whether that reaches further back than before).
 
     Continues where the Strava export ends. The earliest day ever used is
@@ -256,12 +279,13 @@ def _start_date(cache_dir: Path, strava_starts: pd.Series | None) -> tuple[date,
     return first, True
 
 
-def sync(cache_dir: Path, api_key: str, strava_starts: pd.Series | None = None) -> int:
-    """Download new activities. Returns how many files were added."""
-    (cache_dir / "activities").mkdir(parents=True, exist_ok=True)
+def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Series | None = None) -> int:
+    """Download new activities. Returns how many routes were added."""
+    raw_dir = cache_dir / "activities"
+    raw_dir.mkdir(parents=True, exist_ok=True)
     index = {e["id"]: e for e in read_index(cache_dir)}
 
-    first, further_back = _start_date(cache_dir, strava_starts)
+    first, further_back = start_date(cache_dir, strava_starts)
     since = first
     if index and not further_back and not os.environ.get("HEATMAP_FULL_SYNC"):
         newest = max(date.fromisoformat(e["start_local"][:10]) for e in index.values())
@@ -269,55 +293,63 @@ def sync(cache_dir: Path, api_key: str, strava_starts: pd.Series | None = None) 
 
     n_new = 0
     with GarminClient(api_key) as client:
-        listing = [_to_entry(a) for a in client.list_activities(since)]
-        listing = [e for e in listing if e["start_local"]]
+        listing = [a for a in client.list_activities(since) if a.get("startTimeLocal") or a.get("startTimeGMT")]
         log.info("Garmin: %d activities since %s", len(listing), since)
         todo = []
-        for e in listing:
-            old = index.get(e["id"], {})
-            have = track_file(cache_dir, old)
-            if have and have.exists():
-                e["file"] = old["file"]
-            elif old.get("no_file"):
-                e["no_file"] = True
-            elif not in_strava(e, strava_starts):
-                todo.append(e)
+        for a in listing:
+            e = to_entry(a)
+            name = route_name(e["id"])
+            if index.get(e["id"], {}).get("skip") or store.state(name) == NO_GPS or has_no_gps(a):
+                _skip(index, e)
+                continue
             index[e["id"]] = e
+            if store.state(name) is None and not in_strava(e, strava_starts):
+                todo.append(e)
         try:
             for e in tqdm(todo, desc="Garmin download", unit="act"):
                 try:
-                    track = _unpack(client.download(e["id"]))
+                    track = unpack(client.download(e["id"]))
                 except httpx.HTTPStatusError as err:
                     if err.response.status_code not in NO_FILE_STATUSES:
                         raise
                     track = None
                 if track is None:
-                    e["no_file"] = True  # manual entries have no recording
+                    _skip(index, e)  # manual entries have no recording
                     continue
                 suffix, data = track
-                path = cache_dir / "activities" / f"{e['id']}{suffix}"
-                tmp = path.with_suffix(".tmp")
-                tmp.write_bytes(data)
-                tmp.replace(path)
-                e["file"] = path.name
-                n_new += 1
+                path = raw_dir / f"{e['id']}{suffix}"
+                path.write_bytes(data)
+                state = store.add(route_name(e["id"]), path)
+                if state == NO_GPS:
+                    _skip(index, e)
+                elif state == OK:
+                    n_new += 1
         finally:
             # Keep what was downloaded even when interrupted.
+            store.save()
             _write_json(cache_dir / "index.json", list(index.values()))
 
     _write_json(cache_dir / "state.json", {"since": first.isoformat()})
-    log.info("Garmin: downloaded %d new activities", n_new)
+    log.info("Garmin: added %d new activities", n_new)
     return n_new
 
 
-def load(cache_dir: Path, excluded_ids: list[str], strava_starts: pd.Series | None = None) -> pd.DataFrame:
-    """Downloaded activities in the canonical layout, minus those in Strava."""
+def _skip(index: dict[str, dict], e: dict) -> None:
+    """Remember an activity without a route, with just enough to recognise it."""
+    index[e["id"]] = {"id": e["id"], "start_local": e["start_local"], "skip": True}
+
+
+def load(
+    cache_dir: Path, store: RouteStore, excluded_ids: list[str], strava_starts: pd.Series | None = None
+) -> pd.DataFrame:
+    """Activities with a route, minus those in the Strava export."""
     skip = set(excluded_ids)
     rows = []
     for e in read_index(cache_dir):
-        path = track_file(cache_dir, e)
-        if path is None or not path.exists() or e["id"] in skip or in_strava(e, strava_starts):
+        name = route_name(e["id"])
+        if e.get("skip") or e["id"] in skip or store.state(name) != OK or in_strava(e, strava_starts):
             continue
+        lat, lon, extent = store.start(name)
         rows.append(
             {
                 "strava_id": None,
@@ -328,48 +360,18 @@ def load(cache_dir: Path, excluded_ids: list[str], strava_starts: pd.Series | No
                 "distance_m": e["distance"],
                 "moving_time_s": e["moving_time"],
                 "elevation_gain_m": e["elevation_gain"],
-                "file_path": path,
+                "file_path": store.path(name),
+                "start_lat": lat,
+                "start_lon": lon,
+                "gps_spread_m": extent,
             }
         )
-    if not rows:
-        return pd.DataFrame(columns=CANONICAL_COLS)
-    df = _resolve_starts(pd.DataFrame(rows), cache_dir)
-    log.info("Garmin: %d activities", len(df))
-    return df[CANONICAL_COLS]
+    log.info("Garmin: %d activities", len(rows))
+    return pd.DataFrame(rows, columns=CANONICAL_COLS)
 
 
-def _resolve_starts(df: pd.DataFrame, cache_dir: Path) -> pd.DataFrame:
-    """Add start position and extent, cached by activity."""
-    cache_path = cache_dir / "_gps_cache.json"
-    cache = _read_json(cache_path, {})
-    starts = []
-    for aid, fp in zip(df["activity_id"], df["file_path"], strict=True):
-        if not cache.get(aid) or cache[aid][0] is None:
-            points = parse_track(fp)
-            if points:
-                lats, lons = [p[0] for p in points], [p[1] for p in points]
-                mid = math.radians((min(lats) + max(lats)) / 2)
-                spread = max((max(lats) - min(lats)), (max(lons) - min(lons)) * math.cos(mid)) * 111_000
-                cache[aid] = [lats[0], lons[0], spread]
-            else:
-                cache[aid] = [None, None, None]
-        starts.append(cache[aid])
-    _write_json(cache_path, cache)
-    df["start_lat"], df["start_lon"], df["gps_spread_m"] = (list(c) for c in zip(*starts, strict=True))
-    return df
-
-
-def forget_file(cache_dir: Path, activity_id: str) -> None:
-    """Drop one activity's file so the next sync downloads it again."""
-    index = read_index(cache_dir)
-    for e in index:
-        if e["id"] == activity_id:
-            path = track_file(cache_dir, e)
-            if path:
-                path.unlink(missing_ok=True)
-            e.pop("file", None)
-            e.pop("no_file", None)
-    _write_json(cache_dir / "index.json", index)
-    gps = _read_json(cache_dir / "_gps_cache.json", {})
-    gps.pop(f"garmin-{activity_id}", None)
-    _write_json(cache_dir / "_gps_cache.json", gps)
+def forget(cache_dir: Path, store: RouteStore, activity_id: str) -> None:
+    """Drop one activity so the next sync downloads it again."""
+    _write_json(cache_dir / "index.json", [e for e in read_index(cache_dir) if e["id"] != activity_id])
+    store.forget(route_name(activity_id))
+    store.save()

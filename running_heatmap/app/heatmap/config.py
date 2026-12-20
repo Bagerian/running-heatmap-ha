@@ -155,9 +155,9 @@ class Config:
     def resolved_garmin_cache_dir(self) -> Path:
         return Path(self.garmin_cache_dir) if self.garmin_cache_dir else DEFAULT_GARMIN_CACHE_DIR
 
-    def track_cache_path(self) -> Path:
-        """Directory holding one parsed-track file per activity."""
-        return DEFAULT_CACHE_DIR / "tracks"
+    def route_dir(self) -> Path:
+        """One small route file per activity."""
+        return DEFAULT_CACHE_DIR / "routes"
 
     def overrides_path(self) -> Path:
         return DEFAULT_CACHE_DIR / "heatmap_overrides.json"

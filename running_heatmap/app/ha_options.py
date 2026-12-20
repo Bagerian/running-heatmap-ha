@@ -13,11 +13,16 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from tqdm import tqdm
+
 from heatmap import layer_panel
 from heatmap.config import ActivityType
 from heatmap.config import Config
 from heatmap.config import DATA_ROOT
+from heatmap.route_store import OK
+from heatmap.route_store import RouteStore
 from heatmap.sources.strava_csv import read_activities
+from heatmap.sources.strava_export import route_name
 
 log = logging.getLogger(__name__)
 
@@ -107,40 +112,61 @@ def strava_note() -> str:
         return ""
 
 
-def import_strava_export() -> None:
+def import_strava_export(config: Config) -> None:
     """Take over the newest Strava export from the share folder, once."""
+    store = RouteStore(config.route_dir())
     newest = _newest_export()
-    if newest is None:
+    if newest is not None and not _take_over(*newest, store):
         return
-    src, stamp = newest
-    stamp_path = DATA_ROOT / "strava_import.txt"
-    if not (stamp_path.exists() and stamp_path.read_text() == stamp and (STRAVA_DIR / "activities.csv").exists()):
-        log.info("Importing Strava export %s", src.name)
-        staging = DATA_ROOT / "strava_export.new"
-        shutil.rmtree(staging, ignore_errors=True)
-        (staging / "activities").mkdir(parents=True)
-        try:
-            problem = _unzip(src, staging) if src.suffix.lower() == ".zip" else _copy_folder(src.parent, staging)
-            if problem:
-                _set_note(problem)
-                return
-            shutil.rmtree(STRAVA_DIR, ignore_errors=True)
-            staging.rename(STRAVA_DIR)
-            stamp_path.write_text(stamp)
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
+    if not (STRAVA_DIR / "activities.csv").exists():
+        return
 
+    # Files left by older versions, or that couldn't be read last time.
+    leftovers = sorted((STRAVA_DIR / "activities").glob("*"))
+    for path in tqdm(leftovers, desc="Reading Strava files", unit="act", disable=not leftovers):
+        store.add(route_name(path.name), path)
     try:
-        n = len(read_activities(STRAVA_DIR))
+        names = {route_name(f) for f in read_activities(STRAVA_DIR)["Filename"]}
     except Exception as err:
         log.exception("Could not read the Strava export")
-        _set_note(f"The Strava export {src.name} could not be read: {err}")
+        store.save()
+        _set_note(f"The Strava export could not be read: {err}")
         return
-    _set_note(f"Strava export {src.name}: {n} activities found.")
+    for name in store.names():
+        if name.startswith("s-") and name not in names:
+            store.forget(name)  # no longer in the newest export
+    store.save()
+    _set_note(f"Strava export: {sum(store.state(n) == OK for n in names)} activities with GPS.")
 
 
-def _unzip(src: Path, dest: Path) -> str | None:
-    """Unpack the parts the app uses. Returns a problem to report, if any."""
+def _take_over(src: Path, stamp: str, store: RouteStore) -> bool:
+    """Read a new export. False when there is a problem, which is reported."""
+    stamp_path = DATA_ROOT / "strava_import.txt"
+    if stamp_path.exists() and stamp_path.read_text() == stamp and (STRAVA_DIR / "activities.csv").exists():
+        return True
+    log.info("Importing Strava export %s", src.name)
+    staging = DATA_ROOT / "strava_export.new"
+    shutil.rmtree(staging, ignore_errors=True)
+    (staging / "activities").mkdir(parents=True)
+    try:
+        problem = _unzip(src, staging, store) if src.suffix.lower() == ".zip" else _copy_folder(src.parent, staging)
+        if problem:
+            _set_note(problem)
+            return False
+        shutil.rmtree(STRAVA_DIR, ignore_errors=True)
+        staging.rename(STRAVA_DIR)
+        stamp_path.write_text(stamp)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return True
+
+
+def _unzip(src: Path, dest: Path, store: RouteStore) -> str | None:
+    """Read the parts the app uses. Returns a problem to report, if any.
+
+    One file at a time is unpacked, read and deleted, so a large export never
+    needs its full size on disk. Activities read before are passed over.
+    """
     try:
         with zipfile.ZipFile(src) as zf:
             names = zf.namelist()
@@ -148,14 +174,18 @@ def _unzip(src: Path, dest: Path) -> str | None:
             if csv_name is None:
                 return f"{src.name} has no activities.csv in it, so it isn't a full Strava export."
             prefix = csv_name[: -len("activities.csv")]
-            for name in names:
-                wanted = name.startswith(f"{prefix}activities/") and name.lower().endswith(_TRACK_SUFFIXES)
-                if name != csv_name and not wanted:
-                    continue
+            with zf.open(csv_name) as fin, (dest / "activities.csv").open("wb") as fout:
+                shutil.copyfileobj(fin, fout)
+            tracks = [n for n in names if n.startswith(f"{prefix}activities/") and n.lower().endswith(_TRACK_SUFFIXES)]
+            for name in tqdm(tracks, desc="Reading Strava export", unit="act"):
                 # Only the bare file name is used, so nothing can land elsewhere.
-                target = dest / "activities.csv" if name == csv_name else dest / "activities" / Path(name).name
+                target = dest / "activities" / Path(name).name
+                if store.state(route_name(target.name)) is not None:
+                    continue
                 with zf.open(name) as fin, target.open("wb") as fout:
                     shutil.copyfileobj(fin, fout)
+                store.add(route_name(target.name), target)
+            store.save()
     except zipfile.BadZipFile:
         return f"{src.name} isn't a complete ZIP file. Copy it again, wait for it to finish, then press Update now."
     return None
@@ -172,5 +202,9 @@ def _copy_folder(src: Path, dest: Path) -> str | None:
 
 
 def remove_old_data() -> None:
-    """Delete downloads left by versions that used intervals.icu."""
-    shutil.rmtree(DATA_ROOT / "cache" / "intervals_icu", ignore_errors=True)
+    """Delete what older versions stored and this one doesn't use."""
+    for name in ("intervals_icu", "tracks", "garmin/activities"):
+        if name != "garmin/activities" or not (DATA_ROOT / "cache" / "routes").exists():
+            shutil.rmtree(DATA_ROOT / "cache" / name, ignore_errors=True)
+    for path in (STRAVA_DIR / "_gps_cache.json", DATA_ROOT / "cache" / "garmin" / "_gps_cache.json"):
+        path.unlink(missing_ok=True)

@@ -6,15 +6,13 @@ Returns the canonical DataFrame defined in `heatmap.sources`.
 
 from __future__ import annotations
 
-import json
 import logging
-import math
 from typing import TYPE_CHECKING
 
 import pandas as pd
-from tqdm import tqdm
 
-from heatmap.parsers import parse_track
+from heatmap.route_store import OK
+from heatmap.route_store import RouteStore
 from heatmap.sources import CANONICAL_COLS
 from heatmap.sources.strava_csv import read_activities
 
@@ -26,38 +24,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-def _gps_start(filepath: Path) -> tuple[float | None, float | None, float | None]:
-    points = parse_track(filepath)
-    if not points:
-        return None, None, None
-    lats = [p[0] for p in points]
-    lons = [p[1] for p in points]
-    mid_lat = (min(lats) + max(lats)) / 2
-    spread_m = max(
-        (max(lats) - min(lats)) * 111_000,
-        (max(lons) - min(lons)) * 111_000 * math.cos(math.radians(mid_lat)),
-    )
-    return lats[0], lons[0], spread_m
-
-
-def _resolve_starts(df: pd.DataFrame, strava_dir: Path) -> pd.DataFrame:
-    """Augment df with start_lat / start_lon / gps_spread_m. Disk-cached."""
-    cache_path = strava_dir / "_gps_cache.json"
-    cache = json.loads(cache_path.read_text()) if cache_path.exists() else {}
-
-    starts: list[tuple[float | None, float | None, float | None]] = []
-    for fn in tqdm(df["Filename"], total=len(df), desc="Strava GPS starts", unit="run"):
-        cached = cache.get(fn)
-        if cached is None or cached[0] is None:
-            cache[fn] = list(_gps_start(strava_dir / fn))
-        lat, lon, spread = cache[fn]
-        starts.append((lat, lon, spread))
-
-    cache_path.write_text(json.dumps(cache))
-    df["start_lat"] = [s[0] for s in starts]
-    df["start_lon"] = [s[1] for s in starts]
-    df["gps_spread_m"] = [s[2] for s in starts]
-    return df
+def route_name(filename: str) -> str:
+    """Name in the route store for a file listed in activities.csv."""
+    return "s-" + filename.rsplit("/", 1)[-1]
 
 
 def _empty() -> pd.DataFrame:
@@ -83,21 +52,22 @@ def _empty() -> pd.DataFrame:
 
 
 def start_times(config: Config) -> pd.Series | None:
-    """Start times in the export, to spot the same activity from Garmin.
-
-    None when there is no readable export.
+    """Start times of activities with GPS in the export, to spot the same ones
+    from Garmin. None when there is no readable export.
     """
     strava_dir = config.resolved_activities_dir()
     if not (strava_dir / "activities.csv").exists():
         return None
     try:
-        return read_activities(strava_dir)["Activity Date"]
+        df = read_activities(strava_dir)
+        store = RouteStore(config.route_dir())
+        return df.loc[[store.state(route_name(f)) == OK for f in df["Filename"]], "Activity Date"]
     except Exception as err:  # noqa: BLE001
         log.warning("Strava export not readable: %s", err)
         return None
 
 
-def load(strava_dir: Path, excluded_ids: list[str] | None = None) -> pd.DataFrame:
+def load(strava_dir: Path, store: RouteStore, excluded_ids: list[str] | None = None) -> pd.DataFrame:
     """Load all Strava activities with a track file into the canonical schema.
 
     `excluded_ids` drops the matching activities (by Strava Activity ID, as a
@@ -128,10 +98,11 @@ def load(strava_dir: Path, excluded_ids: list[str] | None = None) -> pd.DataFram
     out["distance_m"] = raw["Distance"]
     out["moving_time_s"] = raw["Moving Time"]
     out["elevation_gain_m"] = raw["Elevation Gain"]
-    out["file_path"] = [strava_dir / fn for fn in raw["Filename"]]
-    out["Filename"] = raw["Filename"].to_numpy()  # transient: used by GPS cache key
-
-    out = _resolve_starts(out, strava_dir)
-    out = out.drop(columns=["Filename"])
-    log.info("Strava export: %d activities", len(out))
+    names = [route_name(f) for f in raw["Filename"]]
+    has_gps = [store.state(n) == OK for n in names]
+    out, names = out[has_gps].copy(), [n for n, ok in zip(names, has_gps, strict=True) if ok]
+    out["file_path"] = [store.path(n) for n in names]
+    for i, col in enumerate(("start_lat", "start_lon", "gps_spread_m")):
+        out[col] = [store.start(n)[i] for n in names]
+    log.info("Strava export: %d of %d activities have GPS", len(out), len(raw))
     return out[CANONICAL_COLS]

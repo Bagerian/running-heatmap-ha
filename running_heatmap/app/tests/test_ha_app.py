@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import gzip
 import io
-import json
 import tempfile
 import unittest
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from datetime import timedelta
 from pathlib import Path
@@ -14,9 +16,16 @@ import httpx
 import pandas as pd
 
 import ha_options
+from heatmap import garmin_test
 from heatmap import layer_panel
+from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
 from heatmap.config import Config
+from heatmap.route_store import NO_GPS
+from heatmap.route_store import OK
+from heatmap.route_store import read_route
+from heatmap.route_store import RouteStore
+from heatmap.route_store import UNREADABLE
 from heatmap.sources import garmin
 from heatmap.sources.strava_csv import parse_date
 from heatmap.sources.strava_csv import read_activities
@@ -24,21 +33,32 @@ from heatmap.tiles import build_pyramid
 from heatmap.tiles import fit_zoom_to_memory
 from heatmap.tracks import Track
 
-FIT = b"\x0e\x10\x00\x00\x00\x00\x00\x00.FIT" + b"\x00" * 8
+
+def _gpx(extent: float = 0.01) -> bytes:
+    """A straight route, `extent` degrees long. 0 means no GPS at all."""
+    points = "".join(f'<trkpt lat="{50 + extent * i / 50}" lon="18.1"/>' for i in range(51)) if extent else ""
+    return f'<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>{points}</trkseg></trk></gpx>'.encode()
 
 
-def _garmin_zip() -> bytes:
+def _garmin_zip(extent: float = 0.01) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("123_ACTIVITY.fit", FIT)
+        zf.writestr("123_ACTIVITY.gpx", _gpx(extent))
     return buf.getvalue()
 
 
 class FakeGarmin:
     """Answers like Garmin's Personal API, including pages of 20."""
 
-    def __init__(self, days_ago: list[int], no_file: set[int] = frozenset(), status: int = 200) -> None:
-        self.days_ago, self.no_file, self.status = days_ago, no_file, status
+    def __init__(
+        self,
+        days_ago: list[int],
+        no_file: set[int] = frozenset(),
+        status: int = 200,
+        indoor: set[int] = frozenset(),
+        page: int = 20,
+    ) -> None:
+        self.days_ago, self.no_file, self.status, self.indoor, self.page = days_ago, no_file, status, indoor, page
         self.downloads: list[str] = []
         self.since: list[str] = []
 
@@ -54,12 +74,15 @@ class FakeGarmin:
             return httpx.Response(self.status)
         if path == garmin.SEARCH_PATH:
             q = request.url.params
-            self.since.append(q["startDate"])
-            items = [self._item(d) for d in self.days_ago if self._day(d).isoformat() >= q["startDate"]]
-            return httpx.Response(200, json=items[int(q["start"]) :][: int(q["limit"])])
+            since = q.get("startDate", "2000-01-01")
+            self.since.append(since)
+            items = [self._item(d) for d in self.days_ago if self._day(d).isoformat() >= since]
+            return httpx.Response(200, json=items[int(q["start"]) :][: min(int(q["limit"]), self.page)])
         number = int(path.rsplit("/", 1)[1])
         self.downloads.append(str(number))
-        return httpx.Response(404) if number in self.no_file else httpx.Response(200, content=_garmin_zip())
+        return httpx.Response(404) if number in self.no_file else httpx.Response(
+            200, content=_garmin_zip(0 if number in self.indoor else 0.01)
+        )
 
     @staticmethod
     def _day(ago: int) -> date:
@@ -82,18 +105,59 @@ class GarminTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        for name in ("REQUEST_PAUSE_S",):
-            p = patch.object(garmin, name, 0)
-            p.start()
-            self.addCleanup(p.stop)
+        self.store = RouteStore(self.dir / "routes")
 
-    def _sync(self, server: FakeGarmin, strava: pd.Series | None = None, key: str = "key") -> int:
+    @staticmethod
+    @contextmanager
+    def _online(server: FakeGarmin) -> Iterator[None]:
         real = httpx.Client
         with (
             patch.object(garmin.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(server), **kw)),
             patch.object(garmin.time, "sleep"),
         ):
-            return garmin.sync(self.dir, key, strava)
+            yield
+
+    def _sync(self, server: FakeGarmin, strava: pd.Series | None = None, key: str = "key") -> int:
+        with self._online(server):
+            return garmin.sync(self.dir, self.store, key, strava)
+
+    def _config(self) -> Config:
+        config = Config(
+            garmin_cache_dir=str(self.dir),
+            activities_dir=str(self.dir / "none"),
+            activity_type_profiles={"all": ["Run", "Trail Run"]},
+        )
+        config.route_dir = lambda: self.dir / "routes"
+        return config
+
+    def test_small_pages_lose_nothing(self) -> None:
+        self.assertEqual(self._sync(FakeGarmin(list(range(25)), page=7)), 25)
+
+    def test_indoor_activity_is_remembered_but_not_stored(self) -> None:
+        server = FakeGarmin([1, 2, 3], indoor={1002})
+        self.assertEqual(self._sync(server), 2)
+        self.assertEqual(self._sync(server), 0)
+        self.assertEqual(server.downloads.count("1002"), 1)
+        self.assertEqual(list((self.dir / "activities").iterdir()), [])
+        self.assertEqual(len(list((self.dir / "routes").glob("*.route"))), 2)
+        self.assertEqual({r["id"] for r in list_activities(self._config())}, {"1001", "1003"})
+        self.assertEqual(count_without_gps(self._config()), 1)
+
+    def test_connection_check_explains_everything(self) -> None:
+        server = FakeGarmin([1, 2, 60], indoor={1002})
+        self._sync(server)
+        lines: list[str] = []
+        with self._online(server), patch.dict("os.environ", {"GARMIN_API_KEY": "key"}):
+            rows = garmin_test.run(self._config(), lines.append)
+        results = {r["id"]: r["result"] for r in rows}
+        self.assertEqual((results["1001"], results["1002"]), ("On the map", "No GPS, left out"))
+        self.assertIn("Before the start date", results["1060"])
+        self.assertIn("51 GPS points", "\n".join(lines))
+        lines.clear()
+        with self._online(server), patch.dict("os.environ", {"GARMIN_API_KEY": "secret-key"}):
+            garmin_test.run(self._config(), lines.append)
+        self.assertIn("refused the API key", "\n".join(lines))
+        self.assertNotIn("secret-key", "\n".join(lines))
 
     def test_downloads_every_page_once(self) -> None:
         server = FakeGarmin(list(range(25)))
@@ -122,17 +186,34 @@ class GarminTests(unittest.TestCase):
             self._sync(FakeGarmin([1], status=429))
 
     def test_activities_page_lists_shared_activity_once(self) -> None:
-        self._sync(FakeGarmin([1, 2], no_file={1002}))
-        (self.dir / "_gps_cache.json").write_text(json.dumps({"garmin-1001": [49.0, 8.0, 5000]}))
-        config = Config(
-            garmin_cache_dir=str(self.dir),
-            activities_dir=str(self.dir / "none"),
-            activity_type_profiles={"all": ["Run", "Trail Run"]},
-        )
-        self.assertEqual({r["id"]: r["reason"] for r in list_activities(config)}, {"1001": "", "1002": "No file"})
+        self._sync(FakeGarmin([1, 2]))
+        self.assertEqual({r["id"]: r["reason"] for r in list_activities(self._config())}, {"1001": "", "1002": ""})
         both = pd.Series([pd.Timestamp(date.today() - timedelta(days=1)) + pd.Timedelta(hours=7)])
         with patch("heatmap.admin.strava_export.start_times", return_value=both):
-            self.assertEqual([r["id"] for r in list_activities(config)], ["1002"])
+            self.assertEqual([r["id"] for r in list_activities(self._config())], ["1002"])
+
+
+class RouteStoreTests(unittest.TestCase):
+    def test_route_is_small_and_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "1.gpx"
+            raw.write_bytes(_gpx())
+            store = RouteStore(Path(tmp) / "routes")
+            self.assertEqual(store.add("a", raw), OK)
+            self.assertFalse(raw.exists())
+            points = read_route(store.path("a"))
+            self.assertEqual(len(points), 51)
+            self.assertEqual(points[0], [50.0, 18.1])
+            self.assertAlmostEqual(points[-1][0], 50.01)
+
+    def test_unreadable_file_is_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "1.fit"
+            raw.write_bytes(b"nonsense")
+            store = RouteStore(Path(tmp) / "routes")
+            self.assertEqual(store.add("a", raw), UNREADABLE)
+            self.assertTrue(raw.exists())
+            self.assertIsNone(store.state("a"))
 
 
 class MemoryTests(unittest.TestCase):
@@ -202,28 +283,40 @@ class OptionsTests(unittest.TestCase):
             self.assertIn("Ride", profiles["all"])
             self.assertIn("rides", profiles)
 
-    def test_strava_zip_is_unpacked_once_and_stays_inside(self) -> None:
+    def test_strava_zip_keeps_only_routes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with zipfile.ZipFile(root / "export_1.zip", "w") as zf:
-                zf.writestr("export/activities.csv", "x")
-                zf.writestr("export/activities/1.gpx.gz", "x")
-                zf.writestr("export/activities/../../evil.gpx", "x")
-                zf.writestr("export/media/photo.jpg", "x")
-            dest = root / "data" / "strava_export"
-            dest.parent.mkdir()
+            rows = [_row(i, "8 gru 2025, 15:45:52", "Bieg", "1", "10520.3").replace("fit.gz", "gpx.gz") for i in (1, 2)]
+
+            def export(path: Path, rows: list[str]) -> None:
+                with zipfile.ZipFile(path, "w") as zf:
+                    zf.writestr("export/activities.csv", "\n".join([PL, *rows]))
+                    zf.writestr("export/activities/1.gpx.gz", gzip.compress(_gpx()))
+                    zf.writestr("export/activities/2.gpx.gz", gzip.compress(_gpx(0)))
+                    zf.writestr("export/activities/../../evil.gpx", _gpx())
+
+            export(root / "export_1.zip", rows)
+            data = root / "data"
+            data.mkdir()
+            config = Config()
+            config.route_dir = lambda: data / "routes"
             with (
                 patch.object(ha_options, "SHARE_DIR", root),
                 patch.object(ha_options, "SHARE_DIR_ALT", root),
-                patch.object(ha_options, "DATA_ROOT", root / "data"),
-                patch.object(ha_options, "STRAVA_DIR", dest),
+                patch.object(ha_options, "DATA_ROOT", data),
+                patch.object(ha_options, "STRAVA_DIR", data / "strava_export"),
             ):
-                ha_options.import_strava_export()
-                self.assertTrue((dest / "activities.csv").exists())
-                self.assertEqual({p.name for p in (dest / "activities").iterdir()}, {"1.gpx.gz", "evil.gpx"})
-                (dest / "marker").touch()
-                ha_options.import_strava_export()
-                self.assertTrue((dest / "marker").exists())
+                ha_options.import_strava_export(config)
+                self.assertIn("1 activities with GPS", ha_options.strava_note())
+                store = RouteStore(data / "routes")
+                self.assertEqual((store.state("s-1.gpx.gz"), store.state("s-2.gpx.gz")), (OK, NO_GPS))
+                self.assertEqual(store.names(), ["s-1.gpx.gz", "s-2.gpx.gz"])
+                self.assertEqual(list((data / "strava_export" / "activities").iterdir()), [])
+                self.assertFalse((root.parent / "evil.gpx").exists())
+                # The ZIP can be deleted afterwards.
+                (root / "export_1.zip").unlink()
+                ha_options.import_strava_export(config)
+                self.assertEqual(RouteStore(data / "routes").state("s-1.gpx.gz"), OK)
 
 
 if __name__ == "__main__":

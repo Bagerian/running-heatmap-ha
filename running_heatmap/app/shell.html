@@ -17,7 +17,7 @@
   iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   #empty { max-width: 34rem; margin: 12vh auto 0; padding: 0 20px; line-height: 1.5; }
   #empty h1 { font-size: 20px; }
-  @media (max-width: 700px) { button { padding: 7px 9px; } }
+  @media (max-width: 700px) { header { gap: 5px; overflow-x: auto; } button { padding: 7px 8px; font-size: 13px; } #status { display: none; } #panels { margin-left: auto; } }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -25,6 +25,7 @@
 <header>
   <button id="tab-map" aria-pressed="true">Map</button>
   <button id="tab-activities" aria-pressed="false">Activities</button>
+  <button id="tab-test" aria-pressed="false">Garmin test</button>
   <button id="panels" aria-pressed="false" hidden>Options</button>
   <span id="status" role="status"></span>
   <button id="update">Update now</button>
@@ -33,6 +34,7 @@
 <main>
   <iframe id="map" title="Map" hidden></iframe>
   <iframe id="activities" title="Activities" hidden></iframe>
+  <iframe id="test" title="Garmin test" hidden></iframe>
   <div id="empty" hidden><h1></h1><p></p></div>
 </main>
 <script>
@@ -50,6 +52,8 @@ function draw() {
   $("tab-activities").setAttribute("aria-pressed", tab === "activities");
   $("map").hidden = tab !== "map" || !s.has_map;
   $("activities").hidden = tab !== "activities";
+  $("tab-test").setAttribute("aria-pressed", tab === "test");
+  $("test").hidden = tab !== "test";
   $("empty").hidden = tab !== "map" || s.has_map;
   $("error").hidden = !s.error;
   $("error").textContent = s.error || "";
@@ -104,6 +108,7 @@ narrow.addEventListener("change", drawPanels);
 $("panels").onclick = () => { panels = !panels; drawPanels(); };
 $("tab-map").onclick = () => { tab = "map"; draw(); };
 $("tab-activities").onclick = () => { tab = "activities"; $("activities").src = "activities.html"; draw(); };
+$("tab-test").onclick = () => { tab = "test"; $("test").src = "garmin-test.html"; draw(); };
 $("update").onclick = async () => {
   if ($("update").dataset.act === "show") {
     shownMap = status.map_version;

@@ -9,6 +9,8 @@
 
 The top of the **Activities** page says how many activities were found in the export. The export can be in any language.
 
+The app keeps only the route of each activity, so you can delete the ZIP once that line appears.
+
 ## New activities: Garmin Connect
 
 1. Sign in at [connect.garmin.com](https://connect.garmin.com/app/settings/personalApiToken) and open **Settings > Personal API Key**.
@@ -41,7 +43,8 @@ Open the heatmap, select **Activities**, press **exclude** on a row, then **Upda
 - **"Garmin refused the API key"**: the key expired, was deleted or wasn't copied completely. Create a new one.
 - **"Garmin asked the app to slow down"**: nothing to do. The app carries on by itself in an hour.
 - **"The device ran out of memory"**: lower **Map detail** by one and restart the app.
-- **An activity is missing**: open **Activities** and choose **Not on the map**. The **On map?** column gives the reason. Indoor activities have no GPS. Walks and rides are off until you turn them on.
+- **A Garmin activity is missing**: open **Garmin test** and press **Run test**. It lists every activity of the last year with the reason.
+- **An activity is missing**: open **Activities** and choose **Not on the map**. The **On map?** column gives the reason. Activities without GPS, such as indoor ones, are not listed. Walks and rides are off until you turn them on.
 - Anything else: the **Log** tab shows what the app was doing.
 
 ## Privacy

@@ -19,7 +19,6 @@ from heatmap.routes import save_routes
 from heatmap.stats_panel import build_stats_panel_html
 from heatmap.stats_panel import StatsPanelData
 from heatmap.tiles import build_pyramid
-from heatmap.tracks import load_tracks
 from heatmap.tracks import Track
 from main import config
 
@@ -70,31 +69,6 @@ class ProductChangeTests(unittest.TestCase):
             )
 
             self.assertFalse((result.tiles_dir / "hill").exists())
-
-    def test_tracks_keep_activity_identity_and_type(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            track_path = Path(tmp) / "activity.fit"
-            track_path.write_bytes(b"fit")
-            runs = pd.DataFrame(
-                [
-                    {
-                        "activity_id": "icu-i1",
-                        "type": "Trail Run",
-                        "date": pd.Timestamp("2026-06-17T07:00:00"),
-                        "name": "Woods",
-                        "distance_m": 1000,
-                        "moving_time_s": 300,
-                        "elevation_gain_m": 20,
-                        "file_path": track_path,
-                    }
-                ]
-            )
-
-            with patch("heatmap.tracks.parse_track", return_value=[[49.0, 8.0, 3.0, 140, 100.0]]):
-                tracks = load_tracks(runs, Path(tmp) / "track-cache.json")
-
-        self.assertEqual(tracks[0].activity_id, "icu-i1")
-        self.assertEqual(tracks[0].activity_type, "Trail Run")
 
     def test_route_export_simplifies_geometry_and_keeps_metadata(self) -> None:
         track = Track(

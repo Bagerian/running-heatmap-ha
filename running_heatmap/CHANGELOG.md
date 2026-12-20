@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0
+
+- Activities without GPS are left out everywhere. Only their number is remembered, so they are never downloaded again.
+- Far less storage: only the route line of each activity is kept. The original files are deleted after reading.
+- Fixed: Garmin activities could be skipped when Garmin sent them in small portions.
+- New, temporary: a Garmin test page that checks the connection and says what happens to each activity of the last year.
+
 ## 2.0.0
 
 - New: imports new activities from Garmin Connect, with your own key for Garmin's official Personal API. It continues where your Strava export ends, and activities found in both are shown once.

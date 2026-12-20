@@ -20,7 +20,6 @@ import io
 import logging
 import math
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
@@ -150,31 +149,28 @@ def _extension_metrics(elements) -> tuple[float | None, float | None, float | No
 # --------------------------------------------------------------------------- #
 
 
-def _fit_records(f: io.BufferedIOBase, filepath: Path) -> Iterator:
-    """Record messages up to the first unreadable one, so a damaged or unusual
-    ending doesn't cost the whole activity."""
-    try:
-        yield from fitparse.FitFile(f, check_crc=False).get_messages("record")
-    except Exception as err:  # noqa: BLE001
-        log.warning("%s could only be read in part: %s", filepath.name, err)
-
-
 def _parse_fit(filepath: Path) -> list[TrackPoint]:
     points: list[TrackPoint] = []
     times: list[datetime | None] = []
-    with _open_maybe_gz(filepath) as f:
-        for msg in _fit_records(f, filepath):
-            d = {x.name: x.value for x in msg}
-            if d.get("position_lat") is None or d.get("position_long") is None:
-                continue
-            lat = d["position_lat"] * SEMICIRCLE_TO_DEG
-            lon = d["position_long"] * SEMICIRCLE_TO_DEG
-            speed = d.get("enhanced_speed") if d.get("enhanced_speed") is not None else d.get("speed")
-            hr = d.get("heart_rate")
-            alt = d.get("enhanced_altitude") if d.get("enhanced_altitude") is not None else d.get("altitude")
-            cadence = _cadence_spm(d.get("cadence"), d.get("fractional_cadence"))
-            points.append([lat, lon, speed, hr, alt, None, cadence, d.get("power"), d.get("temperature")])
-            times.append(d.get("timestamp"))
+    try:
+        with _open_maybe_gz(filepath) as f:
+            for msg in fitparse.FitFile(f, check_crc=False).get_messages("record"):
+                d = {x.name: x.value for x in msg}
+                if d.get("position_lat") is None or d.get("position_long") is None:
+                    continue
+                lat = d["position_lat"] * SEMICIRCLE_TO_DEG
+                lon = d["position_long"] * SEMICIRCLE_TO_DEG
+                speed = d.get("enhanced_speed") if d.get("enhanced_speed") is not None else d.get("speed")
+                hr = d.get("heart_rate")
+                alt = d.get("enhanced_altitude") if d.get("enhanced_altitude") is not None else d.get("altitude")
+                cadence = _cadence_spm(d.get("cadence"), d.get("fractional_cadence"))
+                points.append([lat, lon, speed, hr, alt, None, cadence, d.get("power"), d.get("temperature")])
+                times.append(d.get("timestamp"))
+    except Exception as err:
+        # A damaged ending shouldn't cost the whole activity.
+        if not points:
+            raise
+        log.warning("%s could only be read in part: %s", filepath.name, err)
     for point, elapsed_s in zip(points, _elapsed_seconds(times), strict=True):
         point[5] = elapsed_s
     return points
@@ -284,16 +280,14 @@ def _parse_tcx(filepath: Path) -> list[TrackPoint]:
 # --------------------------------------------------------------------------- #
 
 
-def parse_track(filepath: Path) -> list[TrackPoint]:
-    """Parse a track file in any supported format. Returns [] on failure."""
+def read_track(filepath: Path) -> list[TrackPoint]:
+    """Parse a track file in any supported format.
+
+    Returns [] for a file without GPS, raises when it can't be read.
+    """
     fmt = _format(filepath)
     parsers = {"fit": _parse_fit, "gpx": _parse_gpx, "tcx": _parse_tcx}
     parser = parsers.get(fmt)
     if parser is None:
-        log.warning("Unknown track format: %s", filepath)
-        return []
-    try:
-        return parser(filepath)
-    except Exception as e:  # noqa: BLE001
-        log.warning("Failed to parse %s: %s", filepath, e)
-        return []
+        raise ValueError("unknown file format")
+    return parser(filepath)

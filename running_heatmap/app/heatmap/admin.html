@@ -181,7 +181,7 @@ function render() {
       <td>${r.reason ? esc(r.reason) : "Yes"}</td>
       <td><a href="${url}" target="_blank" rel="noopener">open ↗</a></td>
       <td class="actions">
-        ${r.has_file ? `<button data-act="exclude">${r.excluded ? "include" : "exclude"}</button>` : ""}
+        <button data-act="exclude">${r.excluded ? "include" : "exclude"}</button>
         ${reimport}
       </td>
     </tr>`;
@@ -211,7 +211,8 @@ async function load() {
   const res = await fetch("api/activities");
   state.rows = await res.json();
   const status = await (await fetch("api/status")).json();
-  document.getElementById("note").textContent = status.strava_note || "";
+  document.getElementById("note").textContent = [status.strava_note,
+    status.without_gps ? `${status.without_gps} activities without GPS are left out.` : ""].filter(Boolean).join(" ");
   render();
 }
 
