@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ import httpx
 
 import ha_options
 from heatmap import layer_panel
+from heatmap.admin import list_activities
 from heatmap.config import Config
 from heatmap.periods import parse_periods
 from heatmap.sources import intervals_icu
@@ -20,10 +22,11 @@ from heatmap.tiles import build_pyramid
 from heatmap.tiles import fit_zoom_to_memory
 from heatmap.tracks import Track
 
-API_LIMIT = 183
+API_LIMIT = 40
+FIT = b"\x0e\x10\x00\x00\x00\x00\x00\x00.FIT" + b"\x00" * 8
 
 
-def _fake_client(activities: list[dict], no_file: set[str] = frozenset(), crash_on: str | None = None) -> type:
+def _fake_client(activities: list[dict], no_file: set[str] = frozenset(), crash_on: str | None = None, gpx: set[str] = frozenset()) -> type:
     class FakeClient:
         def __init__(self, athlete_id: str, api_key: str) -> None:
             pass
@@ -44,7 +47,12 @@ def _fake_client(activities: list[dict], no_file: set[str] = frozenset(), crash_
             if activity_id in no_file:
                 req = httpx.Request("GET", "https://intervals.icu")
                 raise httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
-            return b"fit"
+            return FIT
+
+        def download_original(self, activity_id: str) -> bytes:
+            if activity_id in gpx:
+                return gzip.compress(b"<?xml version='1.0'?><gpx></gpx>")
+            return self.download_fit(activity_id)
 
     return FakeClient
 
@@ -92,14 +100,45 @@ class SyncTests(unittest.TestCase):
         periods = [(today - timedelta(days=300), today - timedelta(days=280)), (today - timedelta(days=10), today)]
 
         self.assertEqual(self._sync(client, periods).downloaded, 21 + 11)
-        self.assertEqual(asked, [(lo.isoformat(), hi.isoformat()) for lo, hi in periods])
+        days = {lo + timedelta(days=i) for lo, hi in periods for i in range((hi - lo).days + 1)}
+        for lo, hi in asked:
+            self.assertTrue({date.fromisoformat(lo), date.fromisoformat(hi)} <= days)
 
         asked.clear()
         self.assertEqual(self._sync(client, periods).downloaded, 0)
-        self.assertEqual(len(asked), 1)  # daily check: recent days only
+        self.assertLessEqual(len(asked), 2)  # daily check: recent days only
+        self.assertGreaterEqual(min(asked)[0], (today - timedelta(days=10)).isoformat())
 
         wider = [(today - timedelta(days=200), today - timedelta(days=190)), *periods]
         self.assertEqual(self._sync(client, sorted(wider)).downloaded, 11)
+
+    def test_original_file_is_used_when_there_is_no_fit(self) -> None:
+        client = _fake_client(_activities(3), no_file={"i1"}, gpx={"i1"})
+        self.assertEqual(self._sync(client).downloaded, 3)
+        self.assertTrue((self.dir / "activities" / "i1.gpx").exists())
+
+    def test_update_now_finds_activities_added_later(self) -> None:
+        acts = _activities(60)
+        self._sync(_fake_client([a for a in acts if a["id"] != "i50"]))
+        self.assertEqual(self._sync(_fake_client(acts)).downloaded, 0)
+        with patch.dict("os.environ", {"HEATMAP_FULL_SYNC": "1"}):
+            self.assertEqual(self._sync(_fake_client(acts)).downloaded, 1)
+
+    def test_every_missing_activity_gets_a_reason(self) -> None:
+        acts = _activities(5)
+        acts[1]["source"] = "STRAVA"
+        acts[3]["type"] = "Ride"
+        self._sync(_fake_client(acts, no_file={"i2"}))
+        (self.dir / "_gps_cache.json").write_text(
+            json.dumps({"icu-i0": [49.0, 8.0, 5000], "icu-i3": [49.0, 8.0, 5000], "icu-i4": [None, None, None]})
+        )
+        config = Config(intervals_icu_cache_dir=str(self.dir), activities_dir=str(self.dir / "none"))
+        reasons = {r["id"]: r["reason"] for r in list_activities(config)}
+        self.assertEqual(reasons["i0"], "")
+        self.assertEqual(reasons["i1"], "Blocked by Strava")
+        self.assertEqual(reasons["i2"], "No file")
+        self.assertIn("Ride", reasons["i3"])
+        self.assertEqual(reasons["i4"], "No GPS (indoor)")
 
     def test_month_settings(self) -> None:
         periods = parse_periods("2013-06..2013-08, 2013-09, 2016-02", "2026-05", today=date(2026, 12, 20))

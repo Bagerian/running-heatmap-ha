@@ -108,7 +108,7 @@ def _intervals_rows(cache_dir: Path) -> list[dict]:
                 "distance_m": _opt_float(e.get("distance")),
                 "moving_time_s": _opt_float(e.get("moving_time")),
                 "elevation_gain_m": _opt_float(e.get("total_elevation_gain")),
-                "has_file": (cache_dir / "activities" / f"{aid}.fit").exists(),
+                "has_file": intervals_icu.track_file(cache_dir, e).exists(),
             }
         )
     return rows
@@ -124,6 +124,52 @@ def _opt_float(v: object) -> float | None:
     return None if f != f else f  # nan check
 
 
+def _unavailable_row(e: dict) -> dict:
+    """An activity intervals.icu lists but whose file the app doesn't have."""
+    return {
+        "source": "intervals",
+        "id": e["id"],
+        "date": e.get("start_date_local") or "",
+        "name": e.get("name") or "",
+        "type": ACTIVITY_TYPE_ALIASES.get(e.get("type") or "", e.get("type") or ""),
+        "distance_m": _opt_float(e.get("distance")),
+        "moving_time_s": _opt_float(e.get("moving_time")),
+        "elevation_gain_m": _opt_float(e.get("total_elevation_gain")),
+        "has_file": False,
+        "from_strava": e.get("source") == "STRAVA",
+    }
+
+
+def _gps_cache(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _add_reasons(rows: list[dict], config: Config) -> None:
+    """Set r["reason"]: empty when on the map, else why it isn't."""
+    types = {str(getattr(t, "value", t)) for t in next(iter(config.resolved_profiles().values()))}
+    gps = _gps_cache(config.resolved_intervals_icu_cache_dir() / "_gps_cache.json")
+    for r in rows:
+        start = gps.get(f"icu-{r['id']}")
+        if r["excluded"]:
+            reason = "Excluded by you"
+        elif r.get("from_strava"):
+            reason = "Blocked by Strava"
+        elif not r["has_file"]:
+            reason = "No file"
+        elif types and r["type"] not in types:
+            reason = f"{r['type'] or 'Unknown'}: type not shown"
+        elif r["source"] == "intervals" and start is None:
+            reason = "Not processed yet"
+        elif r["source"] == "intervals" and (start[0] is None or start[2] < config.gps_spread_min_m):
+            reason = "No GPS (indoor)"
+        else:
+            reason = ""
+        r["reason"] = reason
+
+
 def list_activities(config: Config) -> list[dict]:
     """Return every activity across both sources with current exclude state.
 
@@ -135,13 +181,17 @@ def list_activities(config: Config) -> list[dict]:
     excl_i = set(config.all_excluded_intervals_ids())
 
     rows = _strava_rows(config.resolved_activities_dir())
-    rows += _intervals_rows(config.resolved_intervals_icu_cache_dir())
+    icu_dir = config.resolved_intervals_icu_cache_dir()
+    rows += _intervals_rows(icu_dir)
+    have = {r["id"] for r in rows}
+    rows += [_unavailable_row(e) for e in intervals_icu.read_listing(icu_dir) if e["id"] not in have]
     periods = config.import_periods()
     rows = [r for r in rows if r["date"] and in_periods(date.fromisoformat(r["date"][:10]), periods)]
     for r in rows:
         r["excluded"] = (
             r["id"] in excl_s if r["source"] == "strava" else r["id"] in excl_i
         )
+    _add_reasons(rows, config)
     rows.sort(key=lambda r: r["date"], reverse=True)
     return rows
 
@@ -189,7 +239,8 @@ def _evict_intervals(cache_dir: Path, activity_id: str) -> tuple[str | None, str
     idx = [e for e in idx if e["id"] != activity_id]
     index_path.write_text(json.dumps(idx, indent=2))
 
-    (cache_dir / "activities" / f"{activity_id}.fit").unlink(missing_ok=True)
+    for suffix in (".fit", ".gpx", ".tcx"):
+        (cache_dir / "activities" / f"{activity_id}{suffix}").unlink(missing_ok=True)
 
     gps_path = cache_dir / "_gps_cache.json"
     if gps_path.exists():
@@ -215,7 +266,8 @@ def reimport_intervals(config: Config, activity_id: str) -> dict:
 
     cache_dir = config.resolved_intervals_icu_cache_dir()
     date_iso, name = _evict_intervals(cache_dir, activity_id)
-    _evict_track_cache(config.track_cache_path(), f"{activity_id}.fit")
+    for suffix in (".fit", ".gpx", ".tcx"):
+        _evict_track_cache(config.track_cache_path(), f"{activity_id}{suffix}")
 
     # Sync the activity's day (±1 day to be safe).
     if date_iso:

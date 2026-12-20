@@ -82,7 +82,10 @@ class SyncResultTests(unittest.TestCase):
                 ]
 
             def download_fit(self, activity_id: str) -> bytes:
-                return b"fit"
+                return b"\x0e\x10\x00\x00\x00\x00\x00\x00.FIT\x00\x00"
+
+            def download_original(self, activity_id: str) -> bytes:
+                return self.download_fit(activity_id)
 
         with tempfile.TemporaryDirectory() as tmp:
             cache_dir = Path(tmp)

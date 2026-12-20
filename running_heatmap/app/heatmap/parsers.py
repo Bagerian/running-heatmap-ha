@@ -15,6 +15,8 @@ native speed field) speed is derived from timestamps + position deltas.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import gzip
 import io
 import logging
@@ -149,11 +151,20 @@ def _extension_metrics(elements) -> tuple[float | None, float | None, float | No
 # --------------------------------------------------------------------------- #
 
 
+def _fit_records(f: io.BufferedIOBase, filepath: Path) -> Iterator:
+    """Record messages up to the first unreadable one, so a damaged or unusual
+    ending doesn't cost the whole activity."""
+    try:
+        yield from fitparse.FitFile(f, check_crc=False).get_messages("record")
+    except Exception as err:  # noqa: BLE001
+        log.warning("%s could only be read in part: %s", filepath.name, err)
+
+
 def _parse_fit(filepath: Path) -> list[TrackPoint]:
     points: list[TrackPoint] = []
     times: list[datetime | None] = []
     with _open_maybe_gz(filepath) as f:
-        for msg in fitparse.FitFile(f).get_messages("record"):
+        for msg in _fit_records(f, filepath):
             d = {x.name: x.value for x in msg}
             if d.get("position_lat") is None or d.get("position_long") is None:
                 continue

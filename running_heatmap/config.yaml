@@ -1,5 +1,5 @@
 name: Running Heatmap
-version: "1.1.0"
+version: "1.2.0"
 slug: running_heatmap
 description: Interactive heatmap of your runs, hikes and rides from intervals.icu or a Strava export
 url: https://github.com/Bagerian/running-heatmap-ha

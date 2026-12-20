@@ -14,9 +14,11 @@ intervals.icu API quirks worth knowing:
 
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import math
+import os
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -46,8 +48,10 @@ RETRY_STATUSES = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 6
 REQUEST_PAUSE_S = 0.5  # stay well clear of the request limit
 NO_FILE_STATUSES = {400, 404, 410, 422}
-# Listings have been seen cut off at about 183 entries, so stay well below.
-LISTING_SPLIT_AT = 100
+# Long listings come back cut off, so split well before that.
+LISTING_SPLIT_AT = 30
+STATE_VERSION = 2
+NO_FILE = 2  # marks entries for which every download was tried
 
 
 class IntervalsBusyError(RuntimeError):
@@ -127,6 +131,10 @@ class IntervalsIcuClient:
         r = self._get(f"/activity/{activity_id}/fit-file")
         return r.content
 
+    def download_original(self, activity_id: str) -> bytes:
+        """The file as uploaded: FIT, GPX or TCX."""
+        return self._get(f"/activity/{activity_id}/file").content
+
 
 def _read_index(cache_dir: Path) -> list[dict]:
     p = cache_dir / "index.json"
@@ -179,17 +187,23 @@ def sync(
     activities_dir = cache_dir / "activities"
     activities_dir.mkdir(exist_ok=True)
 
-    index = _read_index(cache_dir)
+    # Entries whose file is gone, or that an older version gave up on, are
+    # looked at again.
+    index = [e for e in _read_index(cache_dir) if e.get("no_file") == NO_FILE or track_file(cache_dir, e).exists()]
     known_ids = {e["id"] for e in index}
 
-    # Until one full-history sync has finished, keep asking for everything:
-    # an interrupted first sync would otherwise leave old activities missing.
+    # A full check looks at every period again. Daily checks only need the
+    # recent days, once one full check with the same settings has finished.
     state_path = cache_dir / "sync_state.json"
-    # Changing which periods to import also calls for a new full listing.
     period_key = None if periods is None else [lo.isoformat() for lo, _ in periods] + [
         hi.isoformat() for _, hi in periods if hi < date.today()
     ]
-    full_listing = date_from is None and _read_state(state_path).get("periods", "never") != period_key
+    state = _read_state(state_path)
+    full_listing = date_from is None and (
+        bool(os.environ.get("HEATMAP_FULL_SYNC"))
+        or state.get("version") != STATE_VERSION
+        or state.get("periods") != period_key
+    )
 
     if date_from is None:
         if index and not full_listing:
@@ -213,6 +227,7 @@ def sync(
     with IntervalsIcuClient(athlete_id, api_key) as client:
         listing = [a for lo, hi in ranges for a in _list_range(client, lo, hi)]
         log.info("intervals.icu returned %d activities in range", len(listing))
+        _save_listing(cache_dir, listing, ranges)
         n_strava = sum(1 for a in listing if a.get("source") == "STRAVA")
         if n_strava:
             log.info("intervals.icu: %d came from Strava and can't be downloaded from there", n_strava)
@@ -220,22 +235,17 @@ def sync(
         to_download = [a for a in listing if a.get("source") != "STRAVA" and a["id"] not in known_ids]
         try:
             for a in tqdm(to_download, desc="intervals.icu sync", unit="act"):
-                fit_path = activities_dir / f"{a['id']}.fit"
                 entry = _activity_to_entry(a)
-                if not fit_path.exists():
-                    try:
-                        data = client.download_fit(a["id"])
-                    except httpx.HTTPStatusError as err:
-                        if err.response.status_code not in NO_FILE_STATUSES:
-                            raise
-                        # Manual entries have no recording. Remember that, so
-                        # one of them can't stop the sync or be retried daily.
-                        log.info("intervals.icu: %s has no file to download, skipping", a["id"])
-                        index.append({**entry, "no_file": True})
-                        continue
-                    tmp = fit_path.with_suffix(".tmp")
-                    tmp.write_bytes(data)
-                    tmp.replace(fit_path)
+                track = _download_track(client, a["id"])
+                if track is None:
+                    log.info("intervals.icu: %s has no file to download, skipping", a["id"])
+                    index.append({**entry, "no_file": NO_FILE})
+                    continue
+                suffix, data = track
+                entry["file"] = f"{a['id']}{suffix}"
+                tmp = activities_dir / f"{a['id']}.tmp"
+                tmp.write_bytes(data)
+                tmp.replace(activities_dir / entry["file"])
                 index.append(entry)
                 raw_type = a.get("type") or ""
                 new_types.add(ACTIVITY_TYPE_ALIASES.get(raw_type, raw_type))
@@ -247,7 +257,7 @@ def sync(
             _write_index(cache_dir, index)
 
     if full_listing:
-        state_path.write_text(json.dumps({"periods": period_key, "strava_only": n_strava}))
+        state_path.write_text(json.dumps({"version": STATE_VERSION, "periods": period_key, "strava_only": n_strava}))
     log.info("intervals.icu: downloaded %d new activities", n_new)
     return SyncResult(n_new, frozenset(new_types))
 
@@ -260,29 +270,87 @@ def _read_state(path: Path) -> dict:
 
 
 def _list_range(client: IntervalsIcuClient, start: date, end: date) -> list[dict]:
-    """List activities between two dates (inclusive), newest range included.
+    """List activities between two dates (inclusive).
 
-    The API silently truncates long listings, so ask year by year and split
-    any period that comes back suspiciously full.
+    The API silently truncates long listings, so ask month by month and split
+    any period that still comes back suspiciously full.
     """
     found: dict[str, dict] = {}
 
     def fetch(lo: date, hi: date) -> None:
         batch = client.list_activities(lo.isoformat(), hi.isoformat())
+        for a in batch:
+            found[a["id"]] = a
         if len(batch) >= LISTING_SPLIT_AT and hi > lo:
             mid = lo + (hi - lo) // 2
             fetch(lo, mid)
             fetch(mid + timedelta(days=1), hi)
-            return
-        for a in batch:
-            found[a["id"]] = a
 
     lo = start
     while lo <= end:
-        hi = min(end, lo + timedelta(days=364))
+        month_end = (lo.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        hi = min(end, month_end)
         fetch(lo, hi)
         lo = hi + timedelta(days=1)
     return list(found.values())
+
+
+def _track_suffix(data: bytes) -> str | None:
+    """File extension for downloaded track data, or None if it isn't a track."""
+    if data[8:12] == b".FIT":
+        return ".fit"
+    head = data[:4000].lower()
+    if b"<gpx" in head:
+        return ".gpx"
+    if b"<trainingcenterdatabase" in head:
+        return ".tcx"
+    return None
+
+
+def _download_track(client: IntervalsIcuClient, activity_id: str) -> tuple[str, bytes] | None:
+    """(extension, data) from the FIT export or else the original upload.
+
+    None when neither exists, which is normal for manual entries.
+    """
+    for download in (client.download_fit, client.download_original):
+        try:
+            data = download(activity_id)
+        except httpx.HTTPStatusError as err:
+            if err.response.status_code not in NO_FILE_STATUSES:
+                raise
+            continue
+        if data[:2] == b"\x1f\x8b":
+            try:
+                data = gzip.decompress(data)
+            except (OSError, EOFError):
+                continue
+        suffix = _track_suffix(data)
+        if suffix:
+            return suffix, data
+    return None
+
+
+def track_file(cache_dir: Path, entry: dict) -> Path:
+    return cache_dir / "activities" / (entry.get("file") or f"{entry['id']}.fit")
+
+
+def read_listing(cache_dir: Path) -> list[dict]:
+    """Everything intervals.icu listed, including what can't be downloaded."""
+    try:
+        return json.loads((cache_dir / "listing.json").read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def _save_listing(cache_dir: Path, listing: list[dict], ranges: list[tuple[date, date]]) -> None:
+    """Replace what is known about the dates just checked, keep the rest."""
+    old = [
+        e for e in read_listing(cache_dir) if not in_periods(date.fromisoformat(e["start_date_local"][:10]), ranges)
+    ]
+    rows = [_activity_to_entry(a) for a in listing if a.get("start_date_local")]
+    tmp = cache_dir / "listing.json.tmp"
+    tmp.write_text(json.dumps(old + rows))
+    tmp.replace(cache_dir / "listing.json")
 
 
 def load(
@@ -308,10 +376,9 @@ def load(
         log.info("intervals.icu: excluded %d activities by id (%d → %d)",
                  before - len(index), before, len(index))
 
-    activities_dir = cache_dir / "activities"
     rows = []
     for e in index:
-        fit_path = activities_dir / f"{e['id']}.fit"
+        fit_path = track_file(cache_dir, e)
         if not fit_path.exists():
             log.warning("intervals.icu: %s in index but file missing, skipping", e["id"])
             continue

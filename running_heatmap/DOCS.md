@@ -42,7 +42,7 @@ Open the heatmap, select **Activities**, press **exclude** on a row, then **Upda
 - **"intervals.icu refused the login"**: copy the API key and athlete ID again, without spaces.
 - **"The device ran out of memory"**: lower **Map detail** by one and restart the app.
 - **"intervals.icu asked the app to slow down"**: nothing to do. The app carries on by itself in an hour.
-- **An activity is missing**: check that its month is listed in the settings.
+- **An activity is missing**: open **Activities** and choose **Not on the map**. The **On map?** column gives the reason. If the activity isn't listed at all, check that its month is in the settings.
 - **No activities found**: indoor activities have no GPS and are left out. Walks and rides are off until you turn them on.
 - Anything else: the **Log** tab shows what the app was doing.
 

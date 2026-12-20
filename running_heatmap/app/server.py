@@ -66,19 +66,20 @@ class Updater:
         return True
 
     def _loop(self) -> None:
+        full = True  # at start and on "Update now", check every period again
         while True:
             self.wake.clear()
             with self.lock:
                 try:
-                    self._run_once()
+                    self._run_once(full)
                 except Exception:
                     log.exception("Could not run the update")
                     self.error = "The update could not be started. See the Log tab."
                 finally:
                     self.running = False
-            self.wake.wait(3600 if self.retry_soon else self.interval_s or None)
+            full = self.wake.wait(3600 if self.retry_soon else self.interval_s or None) or self.retry_soon
 
-    def _run_once(self) -> None:
+    def _run_once(self, full: bool) -> None:
         self.running, self.step = True, "Starting"
         tail: deque[str] = deque(maxlen=20)
         proc = subprocess.Popen(
@@ -88,7 +89,7 @@ class Updater:
             stderr=subprocess.STDOUT,
             text=True,  # universal newlines: progress bars split into lines too
             errors="replace",
-            env={**os.environ, "HEATMAP_SERIAL": "1", "HEATMAP_YES": "1"},
+            env={**os.environ, "HEATMAP_SERIAL": "1", "HEATMAP_YES": "1", **({"HEATMAP_FULL_SYNC": "1"} if full else {})},
         )
         _be_gentle(proc.pid)
         last_logged = 0.0

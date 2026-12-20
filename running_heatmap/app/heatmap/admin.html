@@ -84,6 +84,7 @@
     <option value="">All states</option>
     <option value="kept">Kept only</option>
     <option value="excluded">Excluded only</option>
+    <option value="missing">Not on the map</option>
   </select>
   <div class="stats" id="stats">loading…</div>
 </header>
@@ -91,6 +92,7 @@
   Exclude activities you don't want on the map, then press <b>Update now</b>
   at the top to redraw it.
 </div>
+<div class="hint" id="report" style="font-size:14px;line-height:1.6;color:#ddd"></div>
 <table id="tbl">
   <thead>
     <tr>
@@ -102,6 +104,7 @@
       <th class="sortable num" data-sort="distance_m">Dist (km)</th>
       <th class="sortable num" data-sort="moving_time_s">Time</th>
       <th class="sortable num" data-sort="elevation_gain_m">Elev (m)</th>
+      <th>On map?</th>
       <th>Link</th>
       <th>Actions</th>
     </tr>
@@ -135,6 +138,7 @@ function applyFiltersAndSort() {
   let out = state.rows.filter(r => {
     if (state.src && r.source !== state.src) return false;
     if (state.excl === "kept" && r.excluded) return false;
+    if (state.excl === "missing" && !r.reason) return false;
     if (state.excl === "excluded" && !r.excluded) return false;
     if (f && !(r.name.toLowerCase().includes(f) || r.id.includes(f))) return false;
     return true;
@@ -158,7 +162,7 @@ function render() {
   tbody.innerHTML = rows.map(r => {
     const kmStr = r.distance_m == null ? "—" : (r.distance_m / 1000).toFixed(2);
     const elevStr = r.elevation_gain_m == null ? "—" : Math.round(r.elevation_gain_m);
-    const reimport = r.source === "intervals"
+    const reimport = r.source === "intervals" && !r.from_strava
       ? `<button data-act="reimport" data-id="${r.id}">re-import</button>`
       : "";
     const url = r.source === "strava"
@@ -173,13 +177,27 @@ function render() {
       <td class="num">${kmStr}</td>
       <td class="num">${fmtTime(r.moving_time_s)}</td>
       <td class="num">${elevStr}</td>
+      <td>${r.reason ? esc(r.reason) : "Yes"}</td>
       <td><a href="${url}" target="_blank" rel="noopener">open ↗</a></td>
       <td class="actions">
-        <button data-act="exclude">${r.excluded ? "include" : "exclude"}</button>
+        ${r.has_file ? `<button data-act="exclude">${r.excluded ? "include" : "exclude"}</button>` : ""}
         ${reimport}
       </td>
     </tr>`;
   }).join("");
+
+  // One line per year: how many were found, and why some aren't on the map.
+  const years = {};
+  for (const r of state.rows) {
+    const y = years[r.date.slice(0, 4)] ||= { found: 0, shown: 0, why: {} };
+    y.found++;
+    if (r.reason) y.why[r.reason] = (y.why[r.reason] || 0) + 1; else y.shown++;
+  }
+  document.getElementById("report").innerHTML = Object.keys(years).sort().reverse().map(k => {
+    const y = years[k];
+    const why = Object.entries(y.why).sort((a, b) => b[1] - a[1]).map(([w, n]) => `${esc(w)}: ${n}`).join(", ");
+    return `<b>${esc(k)}</b>: ${y.shown} of ${y.found} on the map${why ? ". Not shown: " + why : ""}`;
+  }).join("<br>");
 
   const total = state.rows.length;
   const shown = rows.length;

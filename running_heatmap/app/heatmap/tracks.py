@@ -94,7 +94,7 @@ def load_tracks(
         cache_file = track_cache_file(cache_dir, fp.name)
 
         points = _read_points(cache_file)
-        if points is None:
+        if not points:
             points = parse_track(fp)
             _write_points(cache_file, points)
         if not points:

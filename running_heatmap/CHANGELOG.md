@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- The Activities page lists everything intervals.icu knows about, says why each missing activity isn't on the map, and sums it up per year.
+- Update now checks every chosen period again, not only recent days.
+- Activities without a FIT file are fetched as the original GPX or TCX upload.
+- FIT files that are damaged part-way are used up to that point.
+- Activities are listed month by month, so long lists can't be cut off.
+
 ## 1.1.0
 
 - Imports only chosen months instead of the whole history, which needs far fewer requests.
