@@ -131,6 +131,7 @@ class Updater:
             "finished_at": self.finished_at,
             "configured": bool(os.environ.get("INTERVALS_ICU_API_KEY")) or _has_strava(),
             "strava_only": _strava_only_count(),
+            "strava_note": ha_options.strava_note(),
         }
 
 
@@ -148,7 +149,7 @@ def _be_gentle(pid: int) -> None:
 
 
 def _has_strava() -> bool:
-    return (ha_options.STRAVA_DIR / "activities.csv").exists() or any(ha_options.SHARE_DIR.glob("*.zip"))
+    return (ha_options.STRAVA_DIR / "activities.csv").exists() or ha_options._newest_export() is not None
 
 
 def _strava_only_count() -> int:

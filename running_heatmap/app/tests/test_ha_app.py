@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+import pandas as pd
 
 import ha_options
 from heatmap import layer_panel
@@ -18,6 +19,8 @@ from heatmap.admin import list_activities
 from heatmap.config import Config
 from heatmap.periods import parse_periods
 from heatmap.sources import intervals_icu
+from heatmap.sources.strava_csv import parse_date
+from heatmap.sources.strava_csv import read_activities
 from heatmap.tiles import build_pyramid
 from heatmap.tiles import fit_zoom_to_memory
 from heatmap.tracks import Track
@@ -170,6 +173,48 @@ class MemoryTests(unittest.TestCase):
             self.assertTrue((first.tiles_dir / "_pyramid.json").exists())
 
 
+EN = (
+    "Activity ID,Activity Date,Activity Name,Activity Type,Activity Description,Elapsed Time,Distance,"
+    "Max Heart Rate,Relative Effort,Commute,Activity Private Note,Activity Gear,Filename,Athlete Weight,"
+    "Bike Weight,Elapsed Time,Moving Time,Distance,Max Speed,Average Speed,Elevation Gain,Elevation Loss"
+)
+PL = (
+    "Identyfikator,Data,Nazwa,Rodzaj,Opis,Czas,Dystans,T1,T2,T3,T4,T5,Plik,W1,W2,Czas,Czas ruchu,Dystans,P1,P2,Wznios,S"
+)
+
+
+def _row(number: int, when: str, kind: str, km: str, metres: str) -> str:
+    return (
+        f'{number},"{when}",Nazwa,{kind},,3600,{km},,,false,,,activities/{number}.fit.gz,70.0,,'
+        f"3600.0,3500.0,{metres},5.0,3.0,80.5,79.0"
+    )
+
+
+class StravaLanguageTests(unittest.TestCase):
+    def _read(self, header: str, *rows: str) -> pd.DataFrame:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "activities.csv").write_text("\n".join([header, *rows]), encoding="utf-8")
+            return read_activities(Path(tmp))
+
+    def test_polish_export(self) -> None:
+        kinds = ["Bieg", "Bieg terenowy", "Wędrówka", "Spacer", "Jazda na rowerze"]
+        df = self._read(PL, *[_row(i, "8 gru 2025, 15:45:52", k, '"10,52"', "10520.3") for i, k in enumerate(kinds)])
+        self.assertEqual(list(df["Activity Type"]), ["Run", "Trail Run", "Hike", "Walk", "Ride"])
+        self.assertEqual(df["Activity Date"].iloc[0], pd.Timestamp("2025-12-08 15:45:52"))
+        self.assertAlmostEqual(df["Distance"].iloc[0], 10520.3)
+        self.assertEqual(df["Moving Time"].iloc[0], 3500)
+        self.assertEqual(df["Elevation Gain"].iloc[0], 80.5)
+
+    def test_real_english_layout(self) -> None:
+        df = self._read(EN, _row(1, "Dec 8, 2025, 3:45:52 PM", "Run", "10.52", "10520.3"))
+        self.assertEqual(df["Activity Date"].iloc[0], pd.Timestamp("2025-12-08 15:45:52"))
+        self.assertAlmostEqual(df["Distance"].iloc[0], 10520.3)
+
+    def test_every_polish_month(self) -> None:
+        months = "sty lut mar kwi maj cze lip sie wrz paź lis gru".split()
+        self.assertEqual([parse_date(f"1 {m} 2020, 08:00:00").month for m in months], list(range(1, 13)))
+
+
 class OptionsTests(unittest.TestCase):
     def test_optional_types_are_added(self) -> None:
         with patch.object(layer_panel, "ROUTE_TYPES", list(layer_panel.ROUTE_TYPES)):
@@ -193,11 +238,11 @@ class OptionsTests(unittest.TestCase):
                 patch.object(ha_options, "DATA_ROOT", root / "data"),
                 patch.object(ha_options, "STRAVA_DIR", dest),
             ):
-                ha_options.import_strava_zip()
+                ha_options.import_strava_export()
                 self.assertTrue((dest / "activities.csv").exists())
                 self.assertEqual({p.name for p in (dest / "activities").iterdir()}, {"1.gpx.gz", "evil.gpx"})
                 (dest / "marker").touch()
-                ha_options.import_strava_zip()
+                ha_options.import_strava_export()
                 self.assertTrue((dest / "marker").exists())
 
 

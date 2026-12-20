@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING
 import pandas as pd
 from tqdm import tqdm
 
-from heatmap.localization import normalize
 from heatmap.parsers import parse_track
 from heatmap.periods import in_periods
 from heatmap.sources import CANONICAL_COLS
+from heatmap.sources.strava_csv import read_activities
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -99,11 +99,10 @@ def load(
     if not csv_path.exists():
         log.info("No Strava export at %s — skipping (intervals.icu-only mode)", strava_dir)
         return _empty()
-    raw = pd.read_csv(csv_path)
-    raw = normalize(raw)
-    raw["Activity Date"] = pd.to_datetime(raw["Activity Date"], format="mixed", dayfirst=True)
-    raw = raw[raw["Filename"].notna()].copy()  # drop indoor / manual entries
+    raw = read_activities(strava_dir)
+    n_all = len(raw)
     raw = raw[[in_periods(d.date(), periods) for d in raw["Activity Date"]]].copy()
+    log.info("Strava export: %d activities with a file, %d in the chosen months", n_all, len(raw))
     if raw.empty:
         return _empty()
     if excluded_ids:
@@ -117,9 +116,9 @@ def load(
     out["date"] = raw["Activity Date"]
     out["type"] = raw["Activity Type"]
     out["name"] = raw["Activity Name"].fillna("")
-    out["distance_m"] = pd.to_numeric(raw.get("Distance"), errors="coerce")
-    out["moving_time_s"] = pd.to_numeric(raw.get("Moving Time"), errors="coerce")
-    out["elevation_gain_m"] = pd.to_numeric(raw.get("Elevation Gain"), errors="coerce")
+    out["distance_m"] = raw["Distance"]
+    out["moving_time_s"] = raw["Moving Time"]
+    out["elevation_gain_m"] = raw["Elevation Gain"]
     out["file_path"] = [strava_dir / fn for fn in raw["Filename"]]
     out["Filename"] = raw["Filename"].to_numpy()  # transient: used by GPS cache key
 

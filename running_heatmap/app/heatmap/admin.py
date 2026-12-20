@@ -26,9 +26,9 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from heatmap.localization import ACTIVITY_TYPE_ALIASES
-from heatmap.localization import normalize
 from heatmap.periods import in_periods
 from heatmap.sources import intervals_icu
+from heatmap.sources.strava_csv import read_activities
 from heatmap.tracks import track_cache_file
 
 if TYPE_CHECKING:
@@ -65,10 +65,12 @@ def _save_overrides(path: Path, data: dict) -> None:
 def _strava_rows(strava_dir: Path) -> list[dict]:
     if not (strava_dir / "activities.csv").exists():
         return []
-    df = pd.read_csv(strava_dir / "activities.csv")
-    df = normalize(df)
-    df = df[df["Filename"].notna()].copy()
-    df["date"] = pd.to_datetime(df["Activity Date"], format="mixed", dayfirst=True)
+    try:
+        df = read_activities(strava_dir)
+    except Exception:
+        log.exception("Could not read the Strava export")
+        return []
+    gps = _gps_cache(strava_dir / "_gps_cache.json")
     rows = []
     for _, r in df.iterrows():
         fn = str(r["Filename"])
@@ -76,13 +78,14 @@ def _strava_rows(strava_dir: Path) -> list[dict]:
             {
                 "source": "strava",
                 "id": str(r["Activity ID"]),
-                "date": r["date"].isoformat(),
+                "date": r["Activity Date"].isoformat(),
                 "name": (str(r.get("Activity Name")) if pd.notna(r.get("Activity Name")) else ""),
                 "type": str(r["Activity Type"]),
                 "distance_m": _opt_float(r.get("Distance")),
                 "moving_time_s": _opt_float(r.get("Moving Time")),
                 "elevation_gain_m": _opt_float(r.get("Elevation Gain")),
                 "has_file": (strava_dir / fn).exists(),
+                "gps": gps.get(fn),
             }
         )
     return rows
@@ -93,6 +96,7 @@ def _intervals_rows(cache_dir: Path) -> list[dict]:
     if not index_path.exists():
         return []
     idx = json.loads(index_path.read_text())
+    gps = _gps_cache(cache_dir / "_gps_cache.json")
     rows = []
     for e in idx:
         if e.get("source") == "STRAVA" or e.get("no_file"):
@@ -109,6 +113,7 @@ def _intervals_rows(cache_dir: Path) -> list[dict]:
                 "moving_time_s": _opt_float(e.get("moving_time")),
                 "elevation_gain_m": _opt_float(e.get("total_elevation_gain")),
                 "has_file": intervals_icu.track_file(cache_dir, e).exists(),
+                "gps": gps.get(f"icu-{aid}"),
             }
         )
     return rows
@@ -150,9 +155,8 @@ def _gps_cache(path: Path) -> dict:
 def _add_reasons(rows: list[dict], config: Config) -> None:
     """Set r["reason"]: empty when on the map, else why it isn't."""
     types = {str(getattr(t, "value", t)) for t in next(iter(config.resolved_profiles().values()))}
-    gps = _gps_cache(config.resolved_intervals_icu_cache_dir() / "_gps_cache.json")
     for r in rows:
-        start = gps.get(f"icu-{r['id']}")
+        start = r.pop("gps", None)
         if r["excluded"]:
             reason = "Excluded by you"
         elif r.get("from_strava"):
@@ -161,9 +165,9 @@ def _add_reasons(rows: list[dict], config: Config) -> None:
             reason = "No file"
         elif types and r["type"] not in types:
             reason = f"{r['type'] or 'Unknown'}: type not shown"
-        elif r["source"] == "intervals" and start is None:
+        elif start is None:
             reason = "Not processed yet"
-        elif r["source"] == "intervals" and (start[0] is None or start[2] < config.gps_spread_min_m):
+        elif start[0] is None or start[2] < config.gps_spread_min_m:
             reason = "No GPS (indoor)"
         else:
             reason = ""

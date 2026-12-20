@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Strava exports are now read in any account language, including Polish. Real English exports failed too, and work now.
+- The Activities page says whether the Strava export was found and how many activities it holds.
+- An unpacked export folder works as well as a ZIP.
+- A problem with the Strava export no longer stops intervals.icu activities from being drawn.
+
 ## 1.2.0
 
 - The Activities page lists everything intervals.icu knows about, says why each missing activity isn't on the map, and sums it up per year.

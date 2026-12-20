@@ -92,6 +92,7 @@
   Exclude activities you don't want on the map, then press <b>Update now</b>
   at the top to redraw it.
 </div>
+<div class="hint" id="note" style="font-size:14px;color:#ffb14b"></div>
 <div class="hint" id="report" style="font-size:14px;line-height:1.6;color:#ddd"></div>
 <table id="tbl">
   <thead>
@@ -209,6 +210,8 @@ function render() {
 async function load() {
   const res = await fetch("api/activities");
   state.rows = await res.json();
+  const status = await (await fetch("api/status")).json();
+  document.getElementById("note").textContent = status.strava_note || "";
   render();
 }
 

@@ -18,7 +18,7 @@ The first map can take from a few minutes to over an hour. Later updates only do
 3. Copy the ZIP into the `running-heatmap` folder inside Home Assistant's `share` folder, for example with the **Samba share** app.
 4. Open the heatmap and press **Update now**.
 
-To refresh it later, copy a newer ZIP to the same folder. Activities found in both sources are shown once.
+The top of the **Activities** page says how many activities were found in the export. To refresh it later, copy a newer ZIP to the same folder. Activities found in both sources are shown once.
 
 ## Settings
 

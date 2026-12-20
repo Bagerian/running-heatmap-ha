@@ -178,7 +178,11 @@ def load_all(config: Config) -> tuple[pd.DataFrame, float | None, float | None]:
     """
     strava_dir = config.resolved_activities_dir()
     log.info("Source: strava_export at %s", strava_dir)
-    df_strava = strava_export.load(strava_dir, excluded_ids=config.all_excluded_strava_ids(), periods=config.import_periods())
+    try:
+        df_strava = strava_export.load(strava_dir, excluded_ids=config.all_excluded_strava_ids(), periods=config.import_periods())
+    except Exception:
+        log.exception("Could not read the Strava export. Continuing without it")
+        df_strava = strava_export._empty()
 
     icu_dir = config.resolved_intervals_icu_cache_dir()
     df_icu = intervals_icu.load(icu_dir, excluded_ids=config.all_excluded_intervals_ids(), periods=config.import_periods())
