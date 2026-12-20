@@ -1,0 +1,287 @@
+"""Web server for the Home Assistant app.
+
+Serves the map, the activity list and a small status API on one port, and
+runs updates on a schedule in a separate low-priority process. The page works
+from the first second, and an update that runs out of memory can't stop it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import ha_options
+from heatmap import configure_logging
+from heatmap.admin import list_activities
+from heatmap.admin import reimport_intervals
+from heatmap.admin import set_excluded
+from heatmap.serve import HeatmapHandler
+from main import config
+from main import options
+
+log = logging.getLogger("server")
+
+APP_DIR = Path(__file__).resolve().parent
+PORT = int(os.environ.get("HEATMAP_PORT") or 8099)
+# Home Assistant checks the login, then forwards requests from this address.
+# Nothing else may connect, because the app has no login of its own.
+ALLOWED_CLIENTS = {"172.30.32.2", "127.0.0.1"}
+MAX_BODY = 1_000_000
+
+PAGES = {"/": APP_DIR / "shell.html", "/activities.html": APP_DIR / "heatmap" / "admin.html"}
+
+
+class Updater:
+    """Runs main.py, one at a time, on a schedule or on request."""
+
+    def __init__(self, interval_hours: int) -> None:
+        self.interval_s = interval_hours * 3600
+        self.lock = threading.Lock()  # held while anything changes the activity cache
+        self.wake = threading.Event()
+        self.state_lock = threading.Lock()
+        self.running = False
+        self.step = ""
+        self.error: str | None = None
+        self.finished_at: float | None = None
+
+    def start(self) -> None:
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def request(self) -> bool:
+        if self.running:
+            return False
+        self.wake.set()
+        return True
+
+    def _loop(self) -> None:
+        while True:
+            self.wake.clear()
+            with self.lock:
+                try:
+                    self._run_once()
+                except Exception:
+                    log.exception("Could not run the update")
+                    self.error = "The update could not be started. See the Log tab."
+                finally:
+                    self.running = False
+            self.wake.wait(self.interval_s or None)
+
+    def _run_once(self) -> None:
+        self.running, self.step = True, "Starting"
+        tail: deque[str] = deque(maxlen=20)
+        proc = subprocess.Popen(
+            [sys.executable, "-u", str(APP_DIR / "main.py")],
+            cwd=APP_DIR,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,  # universal newlines: progress bars split into lines too
+            errors="replace",
+            env={**os.environ, "HEATMAP_SERIAL": "1", "HEATMAP_YES": "1"},
+        )
+        _be_gentle(proc.pid)
+        last_logged = 0.0
+        for raw in proc.stdout:
+            line = raw.strip()
+            if not line:
+                continue
+            progress = re.match(r"(.+?):\s+(\d+)%\|", line)
+            if progress:
+                self.step = f"{progress[1]} ({progress[2]}%)"
+                # One progress line every 15 s is plenty in the Log tab.
+                if time.monotonic() - last_logged < 15:  # noqa: PLR2004
+                    continue
+                last_logged = time.monotonic()
+                line = self.step
+            tail.append(line)
+            print(line, flush=True)
+        code = proc.wait()
+
+        self.finished_at = time.time()
+        if code == 0:
+            self.error = None
+        elif code == -9:  # noqa: PLR2004
+            self.error = "The device ran out of memory. Lower “Map detail” in the Configuration tab, then restart the app."
+        else:
+            errors = [line for line in tail if line.startswith("ERROR: ")]
+            self.error = _friendly(errors[-1][7:] if errors else f"The update stopped (code {code}). See the Log tab.")
+        log.info("Update finished: %s", self.error or "OK")
+
+    def status(self) -> dict:
+        html = config.output_html_path()
+        return {
+            "running": self.running,
+            "step": self.step if self.running else "",
+            "error": self.error,
+            "has_map": html.exists(),
+            "map_version": int(html.stat().st_mtime) if html.exists() else 0,
+            "finished_at": self.finished_at,
+            "configured": bool(os.environ.get("INTERVALS_ICU_API_KEY")) or _has_strava(),
+            "strava_only": _strava_only_count(),
+        }
+
+
+def _be_gentle(pid: int) -> None:
+    """Lowest CPU priority, and first to be stopped if memory runs out, so an
+    update never takes Home Assistant itself down."""
+    for action in (
+        lambda: os.setpriority(os.PRIO_PROCESS, pid, 19),
+        lambda: Path(f"/proc/{pid}/oom_score_adj").write_text("1000"),
+    ):
+        try:
+            action()
+        except OSError as err:
+            log.debug("Could not lower update priority: %s", err)
+
+
+def _has_strava() -> bool:
+    return (ha_options.STRAVA_DIR / "activities.csv").exists() or any(ha_options.SHARE_DIR.glob("*.zip"))
+
+
+def _strava_only_count() -> int:
+    path = config.resolved_intervals_icu_cache_dir() / "sync_state.json"
+    try:
+        return int(json.loads(path.read_text()).get("strava_only", 0))
+    except (OSError, ValueError):
+        return 0
+
+
+def _friendly(message: str) -> str:
+    if message.startswith(("No activities loaded", "No profile produced")):
+        n = _strava_only_count()
+        if n:
+            return (
+                f"intervals.icu lists {n} activities, but they came from Strava and Strava does not let "
+                "intervals.icu share them. See “Using a Strava export” in the Documentation tab."
+            )
+        return "No GPS activities were found yet. Check the settings in the Configuration tab."
+    return message
+
+
+updater = Updater(int(options.get("update_every_hours", 24)))
+
+
+class Handler(HeatmapHandler):
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, directory=str(config.output_dir()), **kwargs)
+
+    def _allowed(self) -> bool:
+        if self.client_address[0] in ALLOWED_CLIENTS:
+            return True
+        self.send_error(403)
+        return False
+
+    def end_headers(self) -> None:
+        # Always revalidate, otherwise browsers show old tiles after an update.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def list_directory(self, path: str) -> None:  # noqa: ARG002
+        self.send_error(404)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self.send_error(405)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if not self._allowed():
+            return
+        path = urlsplit(self.path).path
+        if path in PAGES:
+            self._send(200, "text/html; charset=utf-8", PAGES[path].read_bytes())
+        elif path == "/api/status":
+            self._send_json(updater.status())
+        elif path == "/api/activities":
+            try:
+                self._send_json(list_activities(config))
+            except Exception as err:
+                log.exception("Could not list activities")
+                self._send_json({"error": str(err)}, 500)
+        elif path.startswith("/map/"):
+            self.path = path[len("/map") :]
+            super().do_GET()
+        else:
+            self.send_error(404)
+
+    def do_POST(self) -> None:  # noqa: N802
+        if not self._allowed():
+            return
+        path = urlsplit(self.path).path
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                raise ValueError
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise TypeError
+        except (ValueError, TypeError):
+            self._send_json({"ok": False, "error": "bad request"}, 400)
+            return
+
+        if path == "/api/update":
+            self._send_json({"ok": updater.request()})
+        elif path == "/api/exclude":
+            source, ids = body.get("source"), body.get("ids")
+            if source not in ("strava", "intervals") or not isinstance(ids, list):
+                self._send_json({"ok": False, "error": "bad request"}, 400)
+                return
+            with updater.state_lock:
+                set_excluded(config, source, [str(i) for i in ids], bool(body.get("excluded")))
+            self._send_json({"ok": True})
+        elif path == "/api/reimport":
+            self._reimport(str(body.get("id") or ""))
+        else:
+            self.send_error(404)
+
+    def _reimport(self, activity_id: str) -> None:
+        if not re.fullmatch(r"\w+", activity_id):
+            self._send_json({"ok": False, "error": "bad request"}, 400)
+            return
+        if not updater.lock.acquire(blocking=False):
+            self._send_json({"ok": False, "error": "An update is running. Try again when it has finished."})
+            return
+        try:
+            self._send_json(reimport_intervals(config, activity_id))
+        except Exception as err:
+            log.exception("Re-import failed")
+            self._send_json({"ok": False, "error": str(err)})
+        finally:
+            updater.lock.release()
+
+    def _send_json(self, payload: object, status: int = 200) -> None:
+        self._send(status, "application/json", json.dumps(payload).encode())
+
+    def _send(self, status: int, content_type: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        pass  # a map view is hundreds of requests; keep the Log tab readable
+
+
+def main() -> None:
+    configure_logging()
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    config.output_dir().mkdir(parents=True, exist_ok=True)
+    try:
+        ha_options.SHARE_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as err:
+        log.warning("Could not create %s: %s", ha_options.SHARE_DIR, err)
+    updater.start()
+    log.info("Running Heatmap is ready. Open it from the Home Assistant sidebar.")
+    ThreadingHTTPServer(("", PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

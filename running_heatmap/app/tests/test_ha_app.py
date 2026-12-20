@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+import zipfile
+from datetime import date
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+import ha_options
+from heatmap import layer_panel
+from heatmap.config import Config
+from heatmap.sources import intervals_icu
+from heatmap.tiles import build_pyramid
+from heatmap.tiles import fit_zoom_to_memory
+from heatmap.tracks import Track
+
+API_LIMIT = 183
+
+
+def _fake_client(activities: list[dict], no_file: set[str] = frozenset(), crash_on: str | None = None) -> type:
+    class FakeClient:
+        def __init__(self, athlete_id: str, api_key: str) -> None:
+            pass
+
+        def __enter__(self) -> FakeClient:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+        def list_activities(self, oldest: str, newest: str) -> list[dict]:
+            hits = [a for a in activities if oldest <= a["start_date_local"][:10] <= newest]
+            return sorted(hits, key=lambda a: a["start_date_local"], reverse=True)[:API_LIMIT]
+
+        def download_fit(self, activity_id: str) -> bytes:
+            if activity_id == crash_on:
+                raise httpx.ConnectError("network down")
+            if activity_id in no_file:
+                req = httpx.Request("GET", "https://intervals.icu")
+                raise httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+            return b"fit"
+
+    return FakeClient
+
+
+def _activities(n: int) -> list[dict]:
+    today = date.today()
+    return [
+        {"id": f"i{i}", "type": "Run", "source": "GARMIN", "start_date_local": f"{today - timedelta(days=i)}T07:00:00"}
+        for i in range(n)
+    ]
+
+
+class SyncTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def _sync(self, client: type) -> intervals_icu.SyncResult:
+        with patch.object(intervals_icu, "IntervalsIcuClient", client):
+            return intervals_icu.sync(self.dir, athlete_id="0", api_key="k")
+
+    def test_truncated_listings_lose_nothing(self) -> None:
+        self.assertEqual(self._sync(_fake_client(_activities(1500))).downloaded, 1500)
+
+    def test_activity_without_file_does_not_stop_sync(self) -> None:
+        acts = _activities(5)
+        self.assertEqual(self._sync(_fake_client(acts, no_file={"i2"})).downloaded, 4)
+        self.assertEqual(self._sync(_fake_client(acts, no_file={"i2"})).downloaded, 0)
+
+    def test_interrupted_first_sync_resumes_with_full_history(self) -> None:
+        acts = _activities(800)
+        with self.assertRaises(httpx.ConnectError):
+            self._sync(_fake_client(acts, crash_on="i400"))
+        self._sync(_fake_client(acts))
+        self.assertEqual(len(json.loads((self.dir / "index.json").read_text())), 800)
+
+
+class MemoryTests(unittest.TestCase):
+    tracks = [Track("a", "Run", "r", 20000, 1.0, 1.0, 1.0, [[49.0, 8.0 + i / 1000, 3.0, 140, 100.0] for i in range(200)])]
+
+    def test_detail_drops_when_memory_is_short(self) -> None:
+        self.assertEqual(fit_zoom_to_memory(self.tracks, 17, 64 * 2**30), 17)
+        self.assertLess(fit_zoom_to_memory(self.tracks, 17, 200 * 2**20), 17)
+
+    def test_failed_build_keeps_old_tiles(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            config = Config(max_zoom=12, min_zoom=12)
+            first = build_pyramid(self.tracks, out, config)
+            with patch("heatmap.tiles._save_tile_pngs", side_effect=MemoryError), self.assertRaises(MemoryError):
+                build_pyramid(self.tracks, out, config)
+            self.assertTrue((first.tiles_dir / "_pyramid.json").exists())
+
+
+class OptionsTests(unittest.TestCase):
+    def test_optional_types_are_added(self) -> None:
+        with patch.object(layer_panel, "ROUTE_TYPES", list(layer_panel.ROUTE_TYPES)):
+            self.assertNotIn("rides", ha_options.build_config({}).resolved_profiles())
+            profiles = ha_options.build_config({"include_rides": True}).resolved_profiles()
+            self.assertIn("Ride", profiles["all"])
+            self.assertIn("rides", profiles)
+
+    def test_strava_zip_is_unpacked_once_and_stays_inside(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with zipfile.ZipFile(root / "export_1.zip", "w") as zf:
+                zf.writestr("export/activities.csv", "x")
+                zf.writestr("export/activities/1.gpx.gz", "x")
+                zf.writestr("export/activities/../../evil.gpx", "x")
+                zf.writestr("export/media/photo.jpg", "x")
+            dest = root / "data" / "strava_export"
+            dest.parent.mkdir()
+            with (
+                patch.object(ha_options, "SHARE_DIR", root),
+                patch.object(ha_options, "DATA_ROOT", root / "data"),
+                patch.object(ha_options, "STRAVA_DIR", dest),
+            ):
+                ha_options.import_strava_zip()
+                self.assertTrue((dest / "activities.csv").exists())
+                self.assertEqual({p.name for p in (dest / "activities").iterdir()}, {"1.gpx.gz", "evil.gpx"})
+                (dest / "marker").touch()
+                ha_options.import_strava_zip()
+                self.assertTrue((dest / "marker").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

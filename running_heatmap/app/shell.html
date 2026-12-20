@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running Heatmap</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: #111; color: #eee; font: 14px system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #1b1b1b; border-bottom: 1px solid #333; }
+  button { font: inherit; color: #eee; background: #2b2b2b; border: 1px solid #444; border-radius: 6px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+  button[aria-pressed="true"] { background: #ffb14b; border-color: #ffb14b; color: #111; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #aaa; text-align: right; }
+  #error { padding: 9px 12px; background: #5a2020; }
+  main { flex: 1; min-height: 0; position: relative; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #empty { max-width: 34rem; margin: 12vh auto 0; padding: 0 20px; line-height: 1.5; }
+  #empty h1 { font-size: 20px; }
+  @media (max-width: 700px) { button { padding: 7px 9px; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <button id="tab-map" aria-pressed="true">Map</button>
+  <button id="tab-activities" aria-pressed="false">Activities</button>
+  <button id="panels" aria-pressed="false" hidden>Options</button>
+  <span id="status" role="status"></span>
+  <button id="update">Update now</button>
+</header>
+<div id="error" role="alert" hidden></div>
+<main>
+  <iframe id="map" title="Map" hidden></iframe>
+  <iframe id="activities" title="Activities" hidden></iframe>
+  <div id="empty" hidden><h1></h1><p></p></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let tab = "map", status = null, shownMap = 0;
+
+function draw() {
+  if (!status) return;
+  const s = status;
+  // Load a new map when there is one, but don't interrupt someone on the map.
+  if (s.has_map && !shownMap) { shownMap = s.map_version; $("map").src = "map/heatmap.html"; }
+  const stale = s.has_map && s.map_version !== shownMap && !s.running;
+
+  $("tab-map").setAttribute("aria-pressed", tab === "map");
+  $("tab-activities").setAttribute("aria-pressed", tab === "activities");
+  $("map").hidden = tab !== "map" || !s.has_map;
+  $("activities").hidden = tab !== "activities";
+  $("empty").hidden = tab !== "map" || s.has_map;
+  $("error").hidden = !s.error;
+  $("error").textContent = s.error || "";
+  $("update").disabled = s.running;
+  $("update").textContent = stale ? "Show new map" : "Update now";
+  $("update").dataset.act = stale ? "show" : "update";
+  $("status").textContent = s.running ? "Updating: " + s.step
+    : s.finished_at ? "Checked " + new Date(s.finished_at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "";
+
+  drawPanels();
+
+  if (!s.has_map) {
+    const [title, text] = !s.configured
+      ? ["Add your activities", "Open this app's Configuration tab in Home Assistant, enter your intervals.icu API key, save, and restart the app. You can also use a Strava export. The Documentation tab explains both."]
+      : s.running
+      ? ["Making your map", "The first one can take from a few minutes to over an hour, depending on how many activities you have. You can leave this page. It carries on in the background."]
+      : ["No map yet", "Press Update now to try again."];
+    $("empty").querySelector("h1").textContent = title;
+    $("empty").querySelector("p").textContent = text;
+  }
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("api/status");
+    if (r.ok) { status = await r.json(); draw(); }
+  } catch (e) { /* app restarting; try again on the next tick */ }
+}
+
+// On a phone the map's panels would cover the map, so a button shows them.
+const narrow = matchMedia("(max-width: 700px)");
+let panels = false;
+function drawPanels() {
+  $("panels").hidden = !narrow.matches || $("map").hidden;
+  $("panels").setAttribute("aria-pressed", panels);
+  const doc = $("map").contentDocument;
+  if (doc && doc.documentElement) doc.documentElement.classList.toggle("hide-panels", narrow.matches && !panels);
+}
+$("map").addEventListener("load", () => {
+  const doc = $("map").contentDocument;
+  const style = doc.createElement("style");
+  style.textContent = `
+    .hide-panels #layer-panel, .hide-panels #stats-panel { visibility: hidden !important; }
+    @media (max-width: 700px) {
+      #heatmap-legend { display: none !important; }
+      #layer-panel { max-height: 45vh; overflow-y: auto; }
+    }`;
+  doc.head.append(style);
+  drawPanels();
+});
+narrow.addEventListener("change", drawPanels);
+$("panels").onclick = () => { panels = !panels; drawPanels(); };
+$("tab-map").onclick = () => { tab = "map"; draw(); };
+$("tab-activities").onclick = () => { tab = "activities"; $("activities").src = "activities.html"; draw(); };
+$("update").onclick = async () => {
+  if ($("update").dataset.act === "show") {
+    shownMap = status.map_version;
+    $("map").src = "map/heatmap.html?v=" + shownMap;
+    tab = "map"; draw(); return;
+  }
+  $("update").disabled = true;
+  await fetch("api/update", { method: "POST", body: "{}" });
+  setTimeout(refresh, 500);
+};
+refresh();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>

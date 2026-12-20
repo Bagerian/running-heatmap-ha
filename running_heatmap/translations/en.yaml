@@ -1,0 +1,22 @@
+configuration:
+  intervals_icu_api_key:
+    name: intervals.icu API key
+    description: From intervals.icu > Settings > Developer Settings. Leave empty if you only use a Strava export.
+  intervals_icu_athlete_id:
+    name: intervals.icu athlete ID
+    description: Shown next to the API key, for example i12345.
+  update_every_hours:
+    name: Update every (hours)
+    description: How often to look for new activities. 0 means only when the app starts or you press Update now.
+  max_detail:
+    name: Map detail
+    description: 12 to 17. Each step up needs several times more time, memory and disk space. 15 suits most devices.
+  include_walks:
+    name: Include walks
+    description: Show walks as well as runs, trail runs and hikes.
+  include_rides:
+    name: Include rides
+    description: Show outdoor cycling as well. Adds time to each update.
+  stadia_api_key:
+    name: Stadia Maps API key (optional)
+    description: Only needed for two extra background maps.

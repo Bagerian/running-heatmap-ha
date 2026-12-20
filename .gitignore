@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.venv/
+/running_heatmap/app/outputs/
+/running_heatmap/app/cache/

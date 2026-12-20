@@ -1,0 +1,27 @@
+name: Build test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app the way Home Assistant does
+        run: docker build -t heatmap running_heatmap
+      - name: Run tests
+        run: docker run --rm -e HEATMAP_DATA_DIR=/tmp/d -v "$PWD/running_heatmap/app/tests:/app/tests:ro" heatmap /app/.venv/bin/python -m unittest discover tests
+      - name: Start it and open the page
+        run: |
+          mkdir data && echo '{}' > data/options.json
+          docker run -d --name app --init -v "$PWD/data:/data" heatmap
+          sleep 15
+          docker logs app
+          docker exec app /app/.venv/bin/python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8099/api/status').read()); assert b'Update now' in u.urlopen('http://127.0.0.1:8099/').read()"
