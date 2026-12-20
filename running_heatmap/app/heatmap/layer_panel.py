@@ -30,7 +30,7 @@ LAYERS: list[tuple[str, str, str, str, bool]] = [
 
 # (canonical activity type, display label, route colour)
 ROUTE_TYPES = [
-    ("Run", "Runs", "#0891b2"),
+    ("Run", "Runs", "#db2777"),
     ("Trail Run", "Trail runs", "#16a34a"),
     ("Hike", "Hikes", "#ea580c"),
 ]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1
+
+- Runs are pink and walks are blue.
+- Import test: removed the title, the description and Copy result.
+- Import test: a Garmin test result is no longer shown again after the page is reloaded, and activities that are left out appear only in the Left out table.
+
 ## 2.2.0
 
 - Garmin test is now Import test. It checks the Strava export as well, shows how many activities per year are on the map, and lists the ones left out.

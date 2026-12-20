@@ -21,11 +21,7 @@
 </style>
 </head>
 <body>
-<h1>Import test</h1>
-<p>Checks both imports and shows what is on the map. Nothing is changed. Copied text has no key, activity names or locations in it.</p>
-<button id="copy" class="plain">Copy result</button>
-
-<h2>On the map, per year</h2>
+<h2 style="margin-top:0">On the map, per year</h2>
 <div id="years">…</div>
 
 <h2>Strava export</h2>
@@ -87,14 +83,20 @@ async function loadStrava() {
   $("strava-run").disabled = false;
 }
 
-async function pollGarmin() {
+const LEFT_OUT = ["No GPS, left out", "Excluded by you"];
+
+async function pollGarmin(onLoad = false) {
   const s = garmin = await (await fetch("api/garmin-test")).json();
-  if (!s.running && !s.lines.length) return;
+  // A finished test from an earlier visit isn't shown again.
+  if (!s.running && (onLoad || !s.lines.length)) return;
   $("garmin").textContent = s.lines.join("\n") + (s.running ? "\n…" : "");
   $("garmin-run").disabled = s.running;
-  $("garmin-rows").hidden = !s.rows.length;
-  fill($("garmin-rows"), s.rows, ["date", "name", "garmin_type", "km", "result"]);
+  // Activities left out are listed once, in the Left out table.
+  const rows = s.rows.filter(r => !LEFT_OUT.includes(r.result));
+  $("garmin-rows").hidden = !rows.length;
+  fill($("garmin-rows"), rows, ["date", "name", "garmin_type", "km", "result"]);
   if (s.running) setTimeout(pollGarmin, 1000);
+  else loadStrava();
 }
 
 $("strava-run").onclick = loadStrava;
@@ -104,26 +106,9 @@ $("garmin-run").onclick = async () => {
   await fetch("api/garmin-test", { method: "POST", body: "{}" });
   pollGarmin();
 };
-$("copy").onclick = () => {
-  const text = [
-    "On the map:", ...years, "",
-    "Strava:", ...strava.lines, "",
-    "Garmin:", ...garmin.lines, ...garmin.rows.map(r => [r.date, r.garmin_type, r.km + " km", r.result].join(" | ")), "",
-    "Left out:", ...strava.left_out.map(r => [r.date, r.source, r.type, r.reason].join(" | ")),
-  ].join("\n");
-  // The clipboard API is off on plain http, which many Home Assistants use.
-  const box = document.createElement("textarea");
-  box.value = text;
-  document.body.append(box);
-  box.select();
-  const ok = document.execCommand("copy");
-  box.remove();
-  $("copy").textContent = ok ? "Copied" : "Copy failed";
-  setTimeout(() => { $("copy").textContent = "Copy result"; }, 2000);
-};
 loadYears();
 loadStrava();
-pollGarmin();
+pollGarmin(true);
 </script>
 </body>
 </html>

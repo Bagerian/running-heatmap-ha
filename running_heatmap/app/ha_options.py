@@ -65,7 +65,7 @@ def build_config(options: dict) -> Config:
     if options.get("include_walks"):
         profiles["all"].append(ActivityType.WALK)
         profiles["walks"] = [ActivityType.WALK]
-        route_types.append(("Walk", "Walks", "#db2777"))
+        route_types.append(("Walk", "Walks", "#0891b2"))
     if options.get("include_rides"):
         profiles["all"].extend(_RIDES)
         profiles["rides"] = list(_RIDES)
