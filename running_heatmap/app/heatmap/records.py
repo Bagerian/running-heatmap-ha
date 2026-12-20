@@ -120,6 +120,18 @@ def _best(a: dict, name: str) -> float | None:
     return secs
 
 
+def _top_speed(a: dict, kind: str) -> float | None:
+    """Time for the fastest believable 100 m of any activity type."""
+    if kind not in _BIKES and kind not in _TOP_SPEED_LIMIT:
+        return _best(a, "100 m")
+    best = a["stats"].get("best", {})
+    secs, lap = best.get("100 m"), best.get("400 m")
+    limit = 25.0 if kind in _BIKES else _TOP_SPEED_LIMIT[kind]
+    if not secs or not lap or 100 / secs > limit or 100 / secs > 1.35 * 400 / lap:  # noqa: PLR2004
+        return None
+    return secs
+
+
 def _efforts(runs: list[dict]) -> list[dict]:
     out = []
     for name, metres in DISTANCES.items():
@@ -187,12 +199,7 @@ def _speed(acts: list[dict], runs: list[dict]) -> dict:
         group = [a for a in acts if a["type"] == kind and a["secs"]]
         if not group:
             continue
-        limit = 25.0 if kind in _BIKES else _TOP_SPEED_LIMIT.get(kind, 10.5)
-        tops = [
-            100 / s
-            for a in group
-            if (s := a["stats"].get("best", {}).get("100 m")) and 100 / s <= limit
-        ]
+        tops = [100 / s for a in group if (s := _top_speed(a, kind))]
         km = sum(a["km"] for a in group)
         hours = sum(a["secs"] for a in group) / 3600
         by_type.append(

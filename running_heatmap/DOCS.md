@@ -34,6 +34,12 @@ When the key expires, the heatmap shows a message. Create a new key and enter it
 
 Restart the app after changing a setting.
 
+## Records
+
+The **Records** page shows your best efforts, speed stats, charts and fun stats. Records are for runs only.
+
+Times come from GPS, so they can differ by a few seconds from Strava or Garmin. Efforts faster than the world record or slower than 15 min/km are treated as GPS errors and left out. After an update from an older version, keep the Strava ZIP in the share folder until the Records page no longer says that runs have no times.
+
 ## Hiding an activity
 
 Open the heatmap, select **Activities**, press **exclude** on a row, then **Update now**.

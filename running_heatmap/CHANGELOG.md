@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0
+
+- New Records page: your 5 best efforts from 400 m to the marathon, longest run, top speeds, pace by run length, negative splits, speed per activity type, six charts and fun stats.
+- Each activity's best efforts are worked out once, when it is read, and kept as a few numbers. The Strava export ZIP and Garmin files are read once more for this.
+- Strava times on the Activities page are shown in local time instead of UTC.
+
 ## 2.2.2
 
 - Colours: walks are violet, mountain bike blue, rides red and gravel rides yellow.
