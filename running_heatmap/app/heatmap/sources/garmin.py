@@ -300,7 +300,8 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
 
     first, further_back = start_date(cache_dir, strava_starts)
     since = first
-    if index and not further_back and not os.environ.get("HEATMAP_FULL_SYNC"):
+    # Older activities whose stats are missing need the full listing too.
+    if index and not further_back and not os.environ.get("HEATMAP_FULL_SYNC") and not store.needs_stats("g-"):
         newest = max(date.fromisoformat(e["start_local"][:10]) for e in index.values())
         since = max(first, newest - timedelta(days=OVERLAP_DAYS))
 
@@ -317,7 +318,8 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
                 _skip(index, e)
                 continue
             index[e["id"]] = e
-            if store.state(name) is None and not in_strava(e, strava_starts):
+            needs_file = store.state(name) is None or not store.stats(name)
+            if needs_file and not in_strava(e, strava_starts):
                 todo.append(e)
         try:
             for e in tqdm(todo, desc="Garmin download", unit="act"):

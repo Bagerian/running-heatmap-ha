@@ -6,11 +6,22 @@ from dataclasses import dataclass
 from dataclasses import field
 from enum import StrEnum
 from pathlib import Path
+from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfoNotFoundError
 
 # Project root = parent of the `heatmap/` package directory.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # The Home Assistant app sets HEATMAP_DATA_DIR=/data so everything it writes
 # survives updates and restarts.
+def _local_zone() -> ZoneInfo:
+    # Home Assistant passes its time zone to apps as TZ.
+    try:
+        return ZoneInfo(os.environ.get("TZ") or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+LOCAL_ZONE = _local_zone()
 DATA_ROOT = Path(os.environ.get("HEATMAP_DATA_DIR") or PROJECT_ROOT)
 DEFAULT_ACTIVITIES_DIR = DATA_ROOT / "strava_export"
 DEFAULT_CACHE_DIR = DATA_ROOT / "cache"

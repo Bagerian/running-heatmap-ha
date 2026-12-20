@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 import ha_options
 from heatmap import configure_logging
 from heatmap import import_check
+from heatmap import records
 from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
 from heatmap.admin import reimport_garmin
@@ -45,6 +46,7 @@ PAGES = {
     "/": APP_DIR / "shell.html",
     "/activities.html": APP_DIR / "heatmap" / "admin.html",
     "/import-test.html": APP_DIR / "import_test.html",
+    "/records.html": APP_DIR / "records.html",
 }
 
 
@@ -229,6 +231,12 @@ class Handler(HeatmapHandler):
             self._send_json(garmin_check.state())
         elif path == "/api/strava-test":
             self._send_json({"lines": import_check.strava(config), "left_out": import_check.left_out(config)})
+        elif path == "/api/records":
+            try:
+                self._send_json(records.build(config))
+            except Exception as err:
+                log.exception("Could not work out the records")
+                self._send_json({"error": str(err)}, 500)
         elif path == "/api/activities":
             try:
                 self._send_json(list_activities(config))

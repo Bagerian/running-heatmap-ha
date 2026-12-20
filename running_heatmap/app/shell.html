@@ -25,6 +25,7 @@
 <header>
   <button id="tab-map" aria-pressed="true">Map</button>
   <button id="tab-activities" aria-pressed="false">Activities</button>
+  <button id="tab-records" aria-pressed="false">Records</button>
   <button id="tab-test" aria-pressed="false">Import test</button>
   <button id="panels" aria-pressed="false" hidden>Options</button>
   <span id="status" role="status"></span>
@@ -34,6 +35,7 @@
 <main>
   <iframe id="map" title="Map" hidden></iframe>
   <iframe id="activities" title="Activities" hidden></iframe>
+  <iframe id="records" title="Records" hidden></iframe>
   <iframe id="test" title="Import test" hidden></iframe>
   <div id="empty" hidden><h1></h1><p></p></div>
 </main>
@@ -52,6 +54,8 @@ function draw() {
   $("tab-activities").setAttribute("aria-pressed", tab === "activities");
   $("map").hidden = tab !== "map" || !s.has_map;
   $("activities").hidden = tab !== "activities";
+  $("tab-records").setAttribute("aria-pressed", tab === "records");
+  $("records").hidden = tab !== "records";
   $("tab-test").setAttribute("aria-pressed", tab === "test");
   $("test").hidden = tab !== "test";
   $("empty").hidden = tab !== "map" || s.has_map;
@@ -108,6 +112,7 @@ narrow.addEventListener("change", drawPanels);
 $("panels").onclick = () => { panels = !panels; drawPanels(); };
 $("tab-map").onclick = () => { tab = "map"; draw(); };
 $("tab-activities").onclick = () => { tab = "activities"; $("activities").src = "activities.html"; draw(); };
+$("tab-records").onclick = () => { tab = "records"; $("records").src = "records.html"; draw(); };
 $("tab-test").onclick = () => { tab = "test"; $("test").src = "import-test.html"; draw(); };
 $("update").onclick = async () => {
   if ($("update").dataset.act === "show") {

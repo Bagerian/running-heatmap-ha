@@ -16,7 +16,9 @@ import httpx
 import pandas as pd
 
 import ha_options
+from heatmap import effort_stats
 from heatmap import import_check
+from heatmap import records
 from heatmap import layer_panel
 from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
@@ -232,6 +234,48 @@ class CleanupTests(unittest.TestCase):
             _remove_unused_profiles(out, {"all"})
             self.assertEqual(sorted(p.name for p in (out / "tiles").iterdir()), ["all"])
             self.assertEqual([p.name for p in out.glob("_activities_*")], ["_activities_all.json"])
+
+
+class EffortTests(unittest.TestCase):
+    @staticmethod
+    def _run(speeds: list[float]) -> list[list]:
+        """Points one second apart going north, at the given speeds in m/s."""
+        points, lat = [], 50.0
+        for t, v in enumerate(speeds):
+            points.append([lat, 18.0, v, 150, 100.0, float(t), None, None, 12.0])
+            lat += v / 111_195
+        return points
+
+    def test_best_efforts(self) -> None:
+        # 2 km at 4 m/s, then 1 km at 5 m/s.
+        stats = effort_stats.compute(self._run([4.0] * 500 + [5.0] * 200))
+        self.assertAlmostEqual(stats["best"]["1 km"], 200, delta=2)
+        self.assertAlmostEqual(stats["best"]["2 km"], 450, delta=3)
+        self.assertNotIn("5 km", stats["best"])
+        self.assertEqual(stats["hr"], [150, 150])
+        self.assertEqual(stats["temp"], [12.0, 12.0, 12.0])
+        first, second = stats["half"]
+        self.assertGreater(first, second)  # negative split
+
+    def test_gps_jump_is_ignored(self) -> None:
+        points = self._run([4.0] * 400)
+        points[200][0] += 0.01  # one point 1 km off
+        self.assertAlmostEqual(effort_stats.compute(points)["best"]["1 km"], 250, delta=3)
+
+    def test_unbelievable_efforts_are_left_out(self) -> None:
+        def act(best: dict, km: float = 10) -> dict:
+            return {"stats": {"best": best}, "km": km}
+
+        self.assertEqual(records._best(act({"1 km": 240}), "1 km"), 240)
+        self.assertIsNone(records._best(act({"1 km": 100}), "1 km"))  # faster than the world record
+        self.assertIsNone(records._best(act({"1 km": 1000}), "1 km"))  # walking pace
+        self.assertIsNone(records._best(act({"Marathon": 12000}, km=8), "Marathon"))  # longer than the run
+        self.assertEqual(records._best(act({"100 m": 20, "400 m": 90}), "100 m"), 20)
+        self.assertIsNone(records._best(act({"100 m": 10, "400 m": 90}), "100 m"))  # doesn't fit its 400 m
+
+    def test_no_times_no_efforts(self) -> None:
+        points = [p[:5] + [None] + p[6:] for p in self._run([4.0] * 400)]
+        self.assertEqual(effort_stats.compute(points)["best"], {})
 
 
 class RouteStoreTests(unittest.TestCase):

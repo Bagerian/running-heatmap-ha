@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from heatmap import effort_stats
 from heatmap.parsers import read_track
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,10 @@ class RouteStore:
             self._index: dict[str, list[float]] = json.loads((folder / "index.json").read_text())
         except (OSError, ValueError):
             self._index = {}
+        try:
+            self._stats: dict[str, dict] = json.loads((folder / "stats.json").read_text())
+        except (OSError, ValueError):
+            self._stats = {}
         self._unsaved = 0
 
     def path(self, name: str) -> Path:
@@ -51,6 +56,11 @@ class RouteStore:
 
     def start(self, name: str) -> list[float]:
         return self._index[name]
+
+    def stats(self, name: str) -> dict | None:
+        """Best efforts and the like, or None when not worked out yet."""
+        s = self._stats.get(name)
+        return s if s and s.get("v") == effort_stats.VERSION else None
 
     def names(self) -> list[str]:
         return list(self._index)
@@ -71,6 +81,7 @@ class RouteStore:
             tmp = self.path(name).with_suffix(".tmp")
             tmp.write_bytes(_pack(points))
             tmp.replace(self.path(name))
+            self._stats[name] = effort_stats.compute(points)
         else:
             self.path(name).unlink(missing_ok=True)
         self._unsaved += 1
@@ -80,8 +91,13 @@ class RouteStore:
             raw.unlink(missing_ok=True)
         return OK if meta else NO_GPS
 
+    def needs_stats(self, prefix: str) -> int:
+        """How many stored routes of a source still lack their stats."""
+        return sum(1 for n in self._index if n.startswith(prefix) and self.state(n) == OK and not self.stats(n))
+
     def forget(self, name: str) -> None:
         self._index.pop(name, None)
+        self._stats.pop(name, None)
         self.path(name).unlink(missing_ok=True)
 
     def save(self) -> None:
@@ -89,6 +105,9 @@ class RouteStore:
         tmp = self.folder / "index.json.tmp"
         tmp.write_text(json.dumps(self._index, separators=(",", ":")))
         tmp.replace(self.folder / "index.json")
+        tmp = self.folder / "stats.json.tmp"
+        tmp.write_text(json.dumps(self._stats, separators=(",", ":")))
+        tmp.replace(self.folder / "stats.json")
         self._unsaved = 0
 
 

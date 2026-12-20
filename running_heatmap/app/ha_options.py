@@ -19,6 +19,7 @@ from heatmap import layer_panel
 from heatmap.config import ActivityType
 from heatmap.config import Config
 from heatmap.config import DATA_ROOT
+from heatmap.route_store import NO_GPS
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
 from heatmap.sources.strava_csv import read_activities
@@ -142,8 +143,12 @@ def import_strava_export(config: Config) -> None:
 def _take_over(src: Path, stamp: str, store: RouteStore) -> bool:
     """Read a new export. False when there is a problem, which is reported."""
     stamp_path = DATA_ROOT / "strava_import.txt"
-    if stamp_path.exists() and stamp_path.read_text() == stamp and (STRAVA_DIR / "activities.csv").exists():
+    unchanged = stamp_path.exists() and stamp_path.read_text() == stamp and (STRAVA_DIR / "activities.csv").exists()
+    missing = store.needs_stats("s-")
+    if unchanged and not missing:
         return True
+    if unchanged:
+        log.info("Reading the Strava export again for the times of %d activities", missing)
     log.info("Importing Strava export %s", src.name)
     staging = DATA_ROOT / "strava_export.new"
     shutil.rmtree(staging, ignore_errors=True)
@@ -180,7 +185,8 @@ def _unzip(src: Path, dest: Path, store: RouteStore) -> str | None:
             for name in tqdm(tracks, desc="Reading Strava export", unit="act"):
                 # Only the bare file name is used, so nothing can land elsewhere.
                 target = dest / "activities" / Path(name).name
-                if store.state(route_name(target.name)) is not None:
+                state = store.state(route_name(target.name))
+                if state == NO_GPS or (state == OK and store.stats(route_name(target.name))):
                     continue
                 with zf.open(name) as fin, target.open("wb") as fout:
                     shutil.copyfileobj(fin, fout)

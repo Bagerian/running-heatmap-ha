@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from heatmap.config import LOCAL_ZONE
 from heatmap.route_store import NO_GPS
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
@@ -65,7 +66,8 @@ def _strava_rows(strava_dir: Path, store: RouteStore) -> list[dict]:
             {
                 "source": "strava",
                 "id": str(r["Activity ID"]),
-                "date": r["Activity Date"].isoformat(),
+                "date": r["Activity Date"].tz_localize("UTC").tz_convert(LOCAL_ZONE).tz_localize(None).isoformat(),
+                "route": strava_export.route_name(fn),
                 "name": (str(r.get("Activity Name")) if pd.notna(r.get("Activity Name")) else ""),
                 "type": str(r["Activity Type"]),
                 "distance_m": _opt_float(r.get("Distance")),
@@ -88,7 +90,8 @@ def _garmin_rows(cache_dir: Path, store: RouteStore, strava_starts: pd.Series | 
             {
                 "source": "garmin",
                 "id": e["id"],
-                "date": e["start_local"],
+                "date": e["start_local"].replace(" ", "T"),
+                "route": garmin.route_name(e["id"]),
                 "name": e["name"],
                 "type": e["type"],
                 "distance_m": _opt_float(e["distance"]),
