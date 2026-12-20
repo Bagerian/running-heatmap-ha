@@ -12,14 +12,10 @@ Differences from ``python -m http.server``:
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import struct
-import sys
 import zlib
-from functools import partial
 from http.server import SimpleHTTPRequestHandler
-from http.server import ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
@@ -70,23 +66,3 @@ class HeatmapHandler(SimpleHTTPRequestHandler):
         if 400 <= status < 600:
             return
         super().log_message(fmt, *args)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--directory", default="outputs")
-    args = parser.parse_args()
-
-    handler = partial(HeatmapHandler, directory=args.directory)
-    server = ThreadingHTTPServer(("", args.port), handler)
-    print(
-        f"Serving {args.directory}/ on http://localhost:{args.port}",
-        file=sys.stderr,
-    )
-    with contextlib.suppress(KeyboardInterrupt):
-        server.serve_forever()
-
-
-if __name__ == "__main__":
-    main()

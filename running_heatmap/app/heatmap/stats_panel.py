@@ -21,8 +21,7 @@ if TYPE_CHECKING:
 class StatsPanelData:
     """Compact, JSON-serialisable input for the stats panel.
 
-    Persisted alongside the tile pyramid so the HEATMAP_HTML_ONLY path can
-    rebuild the page without re-parsing tracks.
+    Saved next to the tile pyramid, so an unchanged activity type can reuse it.
     """
 
     activities: list[dict]  # [{d: days, km: meters, s: seconds, el: meters}, ...]

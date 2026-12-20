@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.2
+
+- Colours: walks are violet, mountain bike blue, rides red and gravel rides yellow.
+- Map images of activity types you no longer have are deleted, which frees disk space.
+- Removed code left over from the original project's command-line tools and from earlier versions of this app.
+
 ## 2.2.1
 
 - Runs are pink and walks are blue.

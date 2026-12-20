@@ -4,11 +4,10 @@ import json
 import logging
 import math as _math
 import os
-import sys
+import shutil
 import warnings
-from concurrent.futures import as_completed
-from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -92,17 +91,6 @@ def _profile_type_values(types: list[str]) -> set[str]:
     return {str(getattr(t, "value", t)) for t in types}
 
 
-def _profiles_changed_by_types(profiles: dict[str, list[str]], activity_types: frozenset[str]) -> set[str]:
-    """Return profiles whose activity-type filter overlaps changed types."""
-    if not activity_types:
-        return set(profiles)
-    return {
-        profile
-        for profile, types in profiles.items()
-        if not types or _profile_type_values(types).intersection(activity_types)
-    }
-
-
 _FINGERPRINT_CONFIG_FIELDS = (
     "date_from",
     "date_to",
@@ -114,8 +102,6 @@ _FINGERPRINT_CONFIG_FIELDS = (
     "min_zoom",
     "max_zoom",
     "min_zoom_target_px",
-    "max_grid_dim",
-    "padding_m",
     "blur_sigma_px",
     "recency_gamma",
 )
@@ -171,32 +157,6 @@ def _load_cached_profile(
     return pyramid, load_stats_panel_data(output_dir, profile)
 
 
-def _confirm_full_rebuild(n_new: int, profiles_to_build: set[str], profiles_to_reuse: set[str]) -> bool:
-    """Prompt the user before track-parse + affected tile-pyramid rebuild.
-
-    Returns True to proceed, False to abort. Auto-confirms when stdin is not
-    a TTY (CI, piped input) or when HEATMAP_YES=1 is set.
-    """
-    if os.environ.get("HEATMAP_YES") or not sys.stdin.isatty():
-        return True
-    print()
-    print(f"  Garmin sync: {n_new} new activit{'y' if n_new == 1 else 'ies'}")
-    if profiles_to_reuse:
-        print(f"  Rebuild profiles: {', '.join(sorted(profiles_to_build)) or 'none'}")
-        print(f"  Reuse cached profiles: {', '.join(sorted(profiles_to_reuse))}")
-    else:
-        print("  Rebuild all configured profiles.")
-    print("  Rebuild parses tracks and re-rasterises affected tile pyramids.")
-    print("  For sync-only without rebuild, abort and run `make sync` instead.")
-    print("  Set HEATMAP_YES=1 to skip this prompt.")
-    try:
-        ans = input("  Continue with full rebuild? [Y/n] ").strip().lower()
-    except (KeyboardInterrupt, EOFError):
-        print()
-        return False
-    return ans in ("", "y", "yes")
-
-
 def _clip_tracks(
     tracks: list[Track],
     home_lat: float,
@@ -244,13 +204,7 @@ def _build_profile(
     forced_min_zoom: int | None,
     input_fingerprint: str | None,
 ) -> tuple[str, object, object]:
-    """Build one profile's tile pyramid + stats. Designed to run in a worker
-    process (top-level, not a closure, so it pickles).
-
-    Each profile writes only to outputs/tiles/<profile>/ + its own stats
-    sidecar, so concurrent profiles never touch the same files.
-    """
-    configure_logging()
+    """Build one profile's tile pyramid + stats."""
     pyramid = build_pyramid(
         tracks,
         output_dir,
@@ -264,64 +218,15 @@ def _build_profile(
     return profile, pyramid, stats_data
 
 
-def _render_cached_outputs(config: Config, profiles: dict[str, list[str]]) -> str:
-    pyramid_by_profile = {}
-    stats_by_profile = {}
-    for profile in profiles:
-        pyramid_by_profile[profile] = load_pyramid_metadata(config.output_dir() / "tiles" / profile)
-        stats_by_profile[profile] = load_stats_panel_data(config.output_dir(), profile)
-    return build_and_save(pyramid_by_profile, config, stats_by_profile=stats_by_profile)
-
-
-def _refresh_routes(config: Config, profiles: dict[str, list[str]]) -> None:
-    sync_garmin(config)
-    df_all, home_lat, home_lon = load_all(config)
-    if df_all.empty:
-        raise ValueError("No activities loaded — check sources.")
-
-    forced_min_zoom = _union_min_zoom_from_df(df_all, config)
-    profile, types = next(iter(profiles.items()))
-    runs = filter_for_profile(df_all, types, config, home_lat, home_lon)
-    if runs.empty:
-        raise ValueError(f"No activities found for profile {profile!r}")
-
-    tracks = load_tracks(runs)
-    if config.track_clip_radius_km is not None and home_lat is not None and home_lon is not None:
-        tracks = _clip_tracks(tracks, home_lat, home_lon, config.track_clip_radius_km * 1000)
-    if not tracks:
-        raise ValueError(f"No tracks found for profile {profile!r}")
-
-    fingerprint = _profile_input_fingerprint(profile, types, runs, config, forced_min_zoom)
-    save_routes(tracks, config.output_dir(), input_fingerprint=fingerprint)
-
-
 def run(config: Config) -> str:
-    """Full pipeline: load → parse → tile-pyramid → render.
+    """Full pipeline: import → load → tile pyramids → page.
 
     Returns the path to the saved HTML file.
-
-    Setting ``HEATMAP_ROUTES_ONLY=1`` refreshes the route overlay and HTML
-    while reusing the existing heatmap tiles. Setting ``HEATMAP_HTML_ONLY=1``
-    skips the activity
-    load, track parse, and tile-pyramid steps — instead, the existing tile
-    pyramid metadata is loaded and the HTML is regenerated on top of it.
-    Useful when iterating on render.py / legend.py / assets.py without
-    waiting for the ~4 min pyramid rebuild.
     """
     configure_logging()
-
     profiles = config.resolved_profiles()
 
-    if os.environ.get("HEATMAP_ROUTES_ONLY"):
-        log.info("HEATMAP_ROUTES_ONLY set — refreshing routes without rebuilding tiles")
-        _refresh_routes(config, profiles)
-        return _render_cached_outputs(config, profiles)
-
-    if os.environ.get("HEATMAP_HTML_ONLY"):
-        log.info("HEATMAP_HTML_ONLY set — skipping pyramid build")
-        return _render_cached_outputs(config, profiles)
-
-    n_new = sync_garmin(config)
+    sync_garmin(config)
     df_all, home_lat, home_lon = load_all(config)
     if df_all.empty:
         msg = "No activities loaded — check sources."
@@ -337,8 +242,6 @@ def run(config: Config) -> str:
     results: dict[str, tuple[object, object]] = {}
     runs_by_profile: dict[str, pd.DataFrame] = {}
     fingerprints_by_profile: dict[str, str] = {}
-    profiles_to_build: set[str] = set()
-    profiles_to_reuse: set[str] = set()
 
     # Phase 1 (sequential): filter + fingerprint per profile. This is cheap
     # enough to run every time and lets unchanged profiles skip track parsing.
@@ -353,29 +256,15 @@ def run(config: Config) -> str:
         cached = _load_cached_profile(out_dir, profile, fingerprint)
         if cached is not None:
             results[profile] = cached
-            profiles_to_reuse.add(profile)
             log.info("profile %r: input unchanged, reusing cached tile pyramid", profile)
             continue
 
         fingerprints_by_profile[profile] = fingerprint
         runs_by_profile[profile] = runs
-        profiles_to_build.add(profile)
 
     if not runs_by_profile and not results:
         msg = "No profile produced activities — check filters."
         raise ValueError(msg)
-
-    if not profiles_to_build:
-        pyramid_by_profile = {}
-        stats_by_profile = {}
-        for profile in profiles:
-            if profile in results:
-                pyramid_by_profile[profile], stats_by_profile[profile] = results[profile]
-        return build_and_save(pyramid_by_profile, config, stats_by_profile=stats_by_profile)
-
-    if not _confirm_full_rebuild(n_new, profiles_to_build, profiles_to_reuse):
-        log.info("Aborted before full rebuild. Run `make sync` for sync-only.")
-        return ""
 
     default_profile = next(iter(profiles))
 
@@ -392,32 +281,16 @@ def run(config: Config) -> str:
             save_routes(tracks, out_dir, input_fingerprint=fingerprints_by_profile[profile])
         return tracks
 
-    def build_args(profile: str, tracks: list[Track]) -> tuple:
-        return profile, tracks, out_dir, config, forced_min_zoom, fingerprints_by_profile[profile]
+    # Phase 2: one profile at a time, so memory use stays low.
+    for profile in runs_by_profile:
+        tracks = load_profile(profile)
+        if tracks:
+            _, pyr, stats_data = _build_profile(
+                profile, tracks, out_dir, config, forced_min_zoom, fingerprints_by_profile[profile]
+            )
+            results[profile] = (pyr, stats_data)
 
-    # Phase 2: parse tracks and build each changed profile's tile pyramid.
-    # Set HEATMAP_SERIAL=1 to build one profile at a time (low RAM; the Home
-    # Assistant app always does). Otherwise profiles build in parallel.
-    if len(runs_by_profile) == 1 or os.environ.get("HEATMAP_SERIAL"):
-        for profile in runs_by_profile:
-            tracks = load_profile(profile)
-            if tracks:
-                _, pyr, stats_data = _build_profile(*build_args(profile, tracks))
-                results[profile] = (pyr, stats_data)
-    else:
-        tracks_by_profile = {profile: load_profile(profile) for profile in runs_by_profile}
-        jobs = {profile: tracks for profile, tracks in tracks_by_profile.items() if tracks}
-        if jobs:
-            workers = min(len(jobs), os.cpu_count() or 1)
-            log.info("Building %d profiles in parallel (%d workers)…", len(jobs), workers)
-            with ProcessPoolExecutor(max_workers=workers) as pool:
-                futures = [pool.submit(_build_profile, *build_args(p, t)) for p, t in jobs.items()]
-                for fut in as_completed(futures):
-                    p, pyr, stats_data = fut.result()
-                    results[p] = (pyr, stats_data)
-
-    # Reassemble in config order — as_completed yields completion order, which
-    # would make the HTML's profile/radio order non-deterministic across runs.
+    # Keep the configured order for the activity buttons.
     pyramid_by_profile: dict[str, object] = {}
     stats_by_profile: dict[str, object] = {}
     for profile in profiles:
@@ -428,4 +301,17 @@ def run(config: Config) -> str:
         msg = "No profile produced tiles — check filters."
         raise ValueError(msg)
 
+    _remove_unused_profiles(out_dir, set(pyramid_by_profile))
     return build_and_save(pyramid_by_profile, config, stats_by_profile=stats_by_profile)
+
+
+def _remove_unused_profiles(out_dir: Path, keep: set[str]) -> None:
+    """Delete map images of activity types that have no activities any more."""
+    tiles = out_dir / "tiles"
+    for folder in tiles.iterdir() if tiles.is_dir() else []:
+        if folder.is_dir() and folder.name not in keep:
+            log.info("Removing map images of %r, which has no activities now", folder.name)
+            shutil.rmtree(folder, ignore_errors=True)
+    for path in out_dir.glob("_activities_*.json"):
+        if path.stem.removeprefix("_activities_") not in keep:
+            path.unlink(missing_ok=True)

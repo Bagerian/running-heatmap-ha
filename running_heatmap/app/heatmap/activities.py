@@ -214,13 +214,3 @@ def filter_for_profile(
         runs = _filter_by_home_radius(runs, home_lat, home_lon, config.radius_km)
     return runs
 
-
-def load_and_filter(config: Config) -> tuple[pd.DataFrame, float | None, float | None]:
-    """Single-profile convenience wrapper (back-compat).
-
-    Uses `config.activity_types`. For the multi-profile flow, call
-    `load_all()` + `filter_for_profile()` per profile.
-    """
-    df_all, home_lat, home_lon = load_all(config)
-    runs = filter_for_profile(df_all, config.activity_types, config, home_lat, home_lon)
-    return runs, home_lat, home_lon

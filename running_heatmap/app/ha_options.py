@@ -65,14 +65,14 @@ def build_config(options: dict) -> Config:
     if options.get("include_walks"):
         profiles["all"].append(ActivityType.WALK)
         profiles["walks"] = [ActivityType.WALK]
-        route_types.append(("Walk", "Walks", "#0891b2"))
+        route_types.append(("Walk", "Walks", "#7c3aed"))
     if options.get("include_rides"):
         profiles["all"].extend(_RIDES)
         profiles["rides"] = list(_RIDES)
         route_types += [
-            ("Ride", "Rides", "#ca8a04"),
-            ("Mountain Bike Ride", "Mountain bike", "#7c3aed"),
-            ("Gravel Ride", "Gravel rides", "#dc2626"),
+            ("Ride", "Rides", "#dc2626"),
+            ("Mountain Bike Ride", "Mountain bike", "#0891b2"),
+            ("Gravel Ride", "Gravel rides", "#ca8a04"),
         ]
     layer_panel.ROUTE_TYPES[:] = route_types
 
@@ -200,11 +200,3 @@ def _copy_folder(src: Path, dest: Path) -> str | None:
             shutil.copyfile(path, dest / "activities" / path.name)
     return None
 
-
-def remove_old_data() -> None:
-    """Delete what older versions stored and this one doesn't use."""
-    for name in ("intervals_icu", "tracks", "garmin/activities"):
-        if name != "garmin/activities" or not (DATA_ROOT / "cache" / "routes").exists():
-            shutil.rmtree(DATA_ROOT / "cache" / name, ignore_errors=True)
-    for path in (STRAVA_DIR / "_gps_cache.json", DATA_ROOT / "cache" / "garmin" / "_gps_cache.json"):
-        path.unlink(missing_ok=True)

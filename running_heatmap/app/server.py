@@ -95,7 +95,7 @@ class Updater:
             stderr=subprocess.STDOUT,
             text=True,  # universal newlines: progress bars split into lines too
             errors="replace",
-            env={**os.environ, "HEATMAP_SERIAL": "1", "HEATMAP_YES": "1", **({"HEATMAP_FULL_SYNC": "1"} if full else {})},
+            env={**os.environ, **({"HEATMAP_FULL_SYNC": "1"} if full else {})},
         )
         _be_gentle(proc.pid)
         last_logged = 0.0
@@ -311,7 +311,6 @@ def main() -> None:
         ha_options.SHARE_DIR.mkdir(parents=True, exist_ok=True)
     except OSError as err:
         log.warning("Could not create %s: %s", ha_options.SHARE_DIR, err)
-    ha_options.remove_old_data()
     updater.start()
     log.info("Running Heatmap is ready. Open it from the Home Assistant sidebar.")
     ThreadingHTTPServer(("", PORT), Handler).serve_forever()

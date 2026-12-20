@@ -72,12 +72,6 @@ def simplify_route_indices(points: list[list], tolerance_m: float = SIMPLIFY_TOL
     return np.flatnonzero(keep).tolist()
 
 
-def simplify_route(points: list[list], tolerance_m: float = SIMPLIFY_TOLERANCE_M) -> list[list[float]]:
-    """Simplify lat/lon geometry with iterative Ramer-Douglas-Peucker."""
-    indices = simplify_route_indices(points, tolerance_m)
-    return [[round(float(points[i][0]), 6), round(float(points[i][1]), 6)] for i in indices]
-
-
 def _finite_number(value: float | None) -> float | None:
     if value is None or not math.isfinite(float(value)):
         return None

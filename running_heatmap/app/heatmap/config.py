@@ -8,7 +8,6 @@ from enum import StrEnum
 from pathlib import Path
 
 # Project root = parent of the `heatmap/` package directory.
-# Anchoring paths here means `make run` works regardless of CWD.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # The Home Assistant app sets HEATMAP_DATA_DIR=/data so everything it writes
 # survives updates and restarts.
@@ -117,15 +116,6 @@ class Config:
     # Auto-min-zoom: viewport width in px the data should fill at min_zoom.
     # 640 = half of a 1280 px screen. Tweak if you want more/less zoom-out.
     min_zoom_target_px: int = 640
-
-    # Safety cap on the z=max grid dimension (pixels). If the data's padded
-    # bbox at max_zoom would exceed this, max_zoom is auto-lowered by 1 until
-    # it fits — protects against gigabyte allocations for worldwide-spread data.
-    max_grid_dim: int = 8192
-
-    # Padding around the data's bbox, in real-world metres (converted to
-    # pixels at max_zoom). Prevents tracks from kissing tile edges.
-    padding_m: int = 500
 
     # Gaussian blur sigma in pixels, applied at every zoom level. Constant
     # sigma in pixel space → visually similar track thickness across zooms.

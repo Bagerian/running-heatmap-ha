@@ -7,47 +7,11 @@ from pathlib import Path
 import pandas as pd
 
 from heatmap import _profile_input_fingerprint
-from heatmap import _profiles_changed_by_types
 from heatmap.config import ActivityType
 from heatmap.config import Config
 
 
 class ProfileChangeTests(unittest.TestCase):
-    def test_changed_type_rebuilds_matching_profiles(self) -> None:
-        profiles = {
-            "runs": [ActivityType.RUN],
-            "trail_runs": [ActivityType.TRAIL_RUN],
-            "hikes": [ActivityType.HIKE],
-            "all": [ActivityType.RUN, ActivityType.TRAIL_RUN, ActivityType.HIKE],
-            "everything": [],
-        }
-
-        changed = _profiles_changed_by_types(profiles, frozenset({"Run"}))
-
-        self.assertEqual(changed, {"runs", "all", "everything"})
-
-    def test_unknown_changed_type_reuses_filtered_profiles(self) -> None:
-        profiles = {
-            "runs": [ActivityType.RUN],
-            "hikes": [ActivityType.HIKE],
-        }
-
-        changed = _profiles_changed_by_types(profiles, frozenset({"Ride"}))
-
-        self.assertEqual(changed, set())
-
-    def test_empty_changed_types_rebuilds_all_profiles(self) -> None:
-        profiles = {
-            "runs": [ActivityType.RUN],
-            "hikes": [ActivityType.HIKE],
-        }
-
-        changed = _profiles_changed_by_types(profiles, frozenset())
-
-        self.assertEqual(changed, {"runs", "hikes"})
-
-
-class FingerprintTests(unittest.TestCase):
     def test_profile_fingerprint_changes_with_file_content(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             track = Path(tmp) / "activity.fit"

@@ -188,6 +188,4 @@ def build_and_save(
     output_path.parent.mkdir(exist_ok=True)
     m.save(str(output_path))
     log.info("Saved: %s  (profiles: %s)", output_path, ", ".join(profiles))
-    log.info("Serve: make serve")
-    log.info("Open:  http://localhost:8000/%s", output_path.name)
     return str(output_path)

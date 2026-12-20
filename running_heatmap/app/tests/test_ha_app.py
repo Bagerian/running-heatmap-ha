@@ -220,6 +220,20 @@ class GarminTests(unittest.TestCase):
             self.assertEqual([r["id"] for r in list_activities(self._config())], ["1002"])
 
 
+class CleanupTests(unittest.TestCase):
+    def test_images_of_types_without_activities_are_removed(self) -> None:
+        from heatmap import _remove_unused_profiles  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for name in ("all", "hikes"):
+                (out / "tiles" / name).mkdir(parents=True)
+                (out / f"_activities_{name}.json").write_text("{}")
+            _remove_unused_profiles(out, {"all"})
+            self.assertEqual(sorted(p.name for p in (out / "tiles").iterdir()), ["all"])
+            self.assertEqual([p.name for p in out.glob("_activities_*")], ["_activities_all.json"])
+
+
 class RouteStoreTests(unittest.TestCase):
     def test_route_is_small_and_exact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
