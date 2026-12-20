@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0
+
+- Garmin test is now Import test. It checks the Strava export as well, shows how many activities per year are on the map, and lists the ones left out.
+- Esri World Topo is always the default background map.
+- Only activity types you have activities of are listed in the routes view.
+- Darker and more solid route lines, easier to see on light maps.
+- Strength training and other activities without distance are left out without downloading them.
+
 ## 2.1.1
 
 - Fixed: Garmin refused every download with "406 Not Acceptable".

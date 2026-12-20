@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import test</title>
+<style>
+  body { margin: 0; padding: 14px 16px 40px; background: #111; color: #eee; font: 14px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 26px 0 8px; }
+  p { margin: 0 0 12px; color: #bbb; max-width: 46rem; }
+  button { font: inherit; color: #111; background: #ffb14b; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  button.plain { background: #2b2b2b; color: #eee; }
+  button:disabled { opacity: .5; }
+  pre { background: #1b1b1b; border: 1px solid #333; border-radius: 6px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #2a2a2a; white-space: nowrap; }
+  th { color: #999; font-size: 12px; }
+  #years { line-height: 1.7; }
+</style>
+</head>
+<body>
+<h1>Import test</h1>
+<p>Checks both imports and shows what is on the map. Nothing is changed. Copied text has no key, activity names or locations in it.</p>
+<button id="copy" class="plain">Copy result</button>
+
+<h2>On the map, per year</h2>
+<div id="years">…</div>
+
+<h2>Strava export</h2>
+<button id="strava-run" class="plain">Check again</button>
+<pre id="strava">…</pre>
+
+<h2>Garmin</h2>
+<p>Asks Garmin for the last year of activities. Takes up to a minute.</p>
+<button id="garmin-run">Test Garmin</button>
+<pre id="garmin">Not run yet.</pre>
+<div class="wrap"><table id="garmin-rows" hidden>
+  <thead><tr><th>Date</th><th>Name</th><th>Garmin type</th><th>km</th><th>Result</th></tr></thead><tbody></tbody>
+</table></div>
+
+<h2>Left out</h2>
+<p id="left-note">Activities without GPS, and ones you excluded on the Activities page.</p>
+<div class="wrap"><table id="left">
+  <thead><tr><th>Date</th><th>Source</th><th>Name</th><th>Type</th><th>Why</th></tr></thead><tbody></tbody>
+</table></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let years = [], strava = { lines: [], left_out: [] }, garmin = { lines: [], rows: [] };
+
+function fill(table, rows, keys) {
+  table.querySelector("tbody").replaceChildren(...rows.map(r => {
+    const tr = document.createElement("tr");
+    for (const k of keys) tr.insertCell().textContent = r[k];
+    return tr;
+  }));
+}
+
+async function loadYears() {
+  const rows = await (await fetch("api/activities")).json();
+  const by = {};
+  for (const r of rows) {
+    const y = by[r.date.slice(0, 4)] ||= { found: 0, shown: 0, why: {} };
+    y.found++;
+    if (r.reason) y.why[r.reason] = (y.why[r.reason] || 0) + 1; else y.shown++;
+  }
+  years = Object.keys(by).sort().reverse().map(k => {
+    const y = by[k];
+    const why = Object.entries(y.why).map(([w, n]) => `${w}: ${n}`).join(", ");
+    return `${k}: ${y.shown} of ${y.found} on the map${why ? ". Not shown: " + why : ""}`;
+  });
+  $("years").replaceChildren(...(years.length ? years : ["No activities yet."]).map(t => {
+    const d = document.createElement("div");
+    d.textContent = t;
+    return d;
+  }));
+}
+
+async function loadStrava() {
+  $("strava-run").disabled = true;
+  strava = await (await fetch("api/strava-test")).json();
+  $("strava").textContent = strava.lines.join("\n");
+  fill($("left"), strava.left_out, ["date", "source", "name", "type", "reason"]);
+  $("left-note").textContent = `${strava.left_out.length} activities: without GPS, or excluded by you on the Activities page.`;
+  $("strava-run").disabled = false;
+}
+
+async function pollGarmin() {
+  const s = garmin = await (await fetch("api/garmin-test")).json();
+  if (!s.running && !s.lines.length) return;
+  $("garmin").textContent = s.lines.join("\n") + (s.running ? "\n…" : "");
+  $("garmin-run").disabled = s.running;
+  $("garmin-rows").hidden = !s.rows.length;
+  fill($("garmin-rows"), s.rows, ["date", "name", "garmin_type", "km", "result"]);
+  if (s.running) setTimeout(pollGarmin, 1000);
+}
+
+$("strava-run").onclick = loadStrava;
+$("garmin-run").onclick = async () => {
+  $("garmin-run").disabled = true;
+  $("garmin").textContent = "…";
+  await fetch("api/garmin-test", { method: "POST", body: "{}" });
+  pollGarmin();
+};
+$("copy").onclick = () => {
+  const text = [
+    "On the map:", ...years, "",
+    "Strava:", ...strava.lines, "",
+    "Garmin:", ...garmin.lines, ...garmin.rows.map(r => [r.date, r.garmin_type, r.km + " km", r.result].join(" | ")), "",
+    "Left out:", ...strava.left_out.map(r => [r.date, r.source, r.type, r.reason].join(" | ")),
+  ].join("\n");
+  // The clipboard API is off on plain http, which many Home Assistants use.
+  const box = document.createElement("textarea");
+  box.value = text;
+  document.body.append(box);
+  box.select();
+  const ok = document.execCommand("copy");
+  box.remove();
+  $("copy").textContent = ok ? "Copied" : "Copy failed";
+  setTimeout(() => { $("copy").textContent = "Copy result"; }, 2000);
+};
+loadYears();
+loadStrava();
+pollGarmin();
+</script>
+</body>
+</html>

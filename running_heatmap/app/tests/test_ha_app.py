@@ -16,7 +16,7 @@ import httpx
 import pandas as pd
 
 import ha_options
-from heatmap import garmin_test
+from heatmap import import_check
 from heatmap import layer_panel
 from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
@@ -155,14 +155,14 @@ class GarminTests(unittest.TestCase):
         self._sync(server)
         lines: list[str] = []
         with self._online(server), patch.dict("os.environ", {"GARMIN_API_KEY": "key"}):
-            rows = garmin_test.run(self._config(), lines.append)
+            rows = import_check.garmin(self._config(), lines.append)
         results = {r["id"]: r["result"] for r in rows}
         self.assertEqual((results["1001"], results["1002"]), ("On the map", "No GPS, left out"))
         self.assertIn("Before the start date", results["1060"])
         self.assertIn("51 GPS points", "\n".join(lines))
         lines.clear()
         with self._online(server), patch.dict("os.environ", {"GARMIN_API_KEY": "secret-key"}):
-            garmin_test.run(self._config(), lines.append)
+            import_check.garmin(self._config(), lines.append)
         self.assertIn("refused the API key", "\n".join(lines))
         self.assertNotIn("secret-key", "\n".join(lines))
 
@@ -195,6 +195,22 @@ class GarminTests(unittest.TestCase):
             self._sync(FakeGarmin([1]), key="wrong")
         with self.assertRaises(garmin.GarminBusyError):
             self._sync(FakeGarmin([1], status=429))
+
+    def test_indoor_is_skipped_without_download(self) -> None:
+        server = FakeGarmin([1, 2])
+        original = server._item
+
+        def item(ago: int) -> dict:
+            a = original(ago)
+            if ago == 2:  # noqa: PLR2004
+                a.update(distance=0.0, activityType={"typeKey": "strength_training"})
+            return a
+
+        server._item = item
+        self.assertEqual(self._sync(server), 1)
+        self.assertEqual(server.downloads, ["1001"])
+        rows = import_check.left_out(self._config())
+        self.assertEqual([(r["source"], r["reason"], r["name"]) for r in rows], [("Garmin", "No GPS", "Run")])
 
     def test_activities_page_lists_shared_activity_once(self) -> None:
         self._sync(FakeGarmin([1, 2]))

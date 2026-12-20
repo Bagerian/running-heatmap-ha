@@ -34,20 +34,6 @@ class Basemap:
 
 _BASEMAPS: list[Basemap] = [
     Basemap(
-        key="stadia_smooth_dark",
-        label="Stadia Alidade Smooth Dark",
-        # If STADIA_API_KEY is set we send it; otherwise hit the keyless
-        # endpoint (Stadia rate-limits unkeyed traffic — sign up for free at
-        # https://client.stadiamaps.com/signup/ if you see "account limit").
-        url="https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}.png?api_key={key}",
-        attribution=(
-            "© Stadia Maps © OpenMapTiles © OpenStreetMap contributors"
-        ),
-        max_zoom=20,
-        env_var="STADIA_API_KEY",
-        url_match="alidade_smooth_dark",
-    ),
-    Basemap(
         key="esri_topo",
         label="Esri World Topo",
         url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
@@ -67,6 +53,20 @@ _BASEMAPS: list[Basemap] = [
         max_zoom=19,
         env_var=None,
         url_match="tile.openstreetmap.org",
+    ),
+    Basemap(
+        key="stadia_smooth_dark",
+        label="Stadia Alidade Smooth Dark",
+        # If STADIA_API_KEY is set we send it; otherwise hit the keyless
+        # endpoint (Stadia rate-limits unkeyed traffic — sign up for free at
+        # https://client.stadiamaps.com/signup/ if you see "account limit").
+        url="https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}.png?api_key={key}",
+        attribution=(
+            "© Stadia Maps © OpenMapTiles © OpenStreetMap contributors"
+        ),
+        max_zoom=20,
+        env_var="STADIA_API_KEY",
+        url_match="alidade_smooth_dark",
     ),
     Basemap(
         key="stadia_smooth",

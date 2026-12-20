@@ -25,7 +25,7 @@
 <header>
   <button id="tab-map" aria-pressed="true">Map</button>
   <button id="tab-activities" aria-pressed="false">Activities</button>
-  <button id="tab-test" aria-pressed="false">Garmin test</button>
+  <button id="tab-test" aria-pressed="false">Import test</button>
   <button id="panels" aria-pressed="false" hidden>Options</button>
   <span id="status" role="status"></span>
   <button id="update">Update now</button>
@@ -34,7 +34,7 @@
 <main>
   <iframe id="map" title="Map" hidden></iframe>
   <iframe id="activities" title="Activities" hidden></iframe>
-  <iframe id="test" title="Garmin test" hidden></iframe>
+  <iframe id="test" title="Import test" hidden></iframe>
   <div id="empty" hidden><h1></h1><p></p></div>
 </main>
 <script>
@@ -108,7 +108,7 @@ narrow.addEventListener("change", drawPanels);
 $("panels").onclick = () => { panels = !panels; drawPanels(); };
 $("tab-map").onclick = () => { tab = "map"; draw(); };
 $("tab-activities").onclick = () => { tab = "activities"; $("activities").src = "activities.html"; draw(); };
-$("tab-test").onclick = () => { tab = "test"; $("test").src = "garmin-test.html"; draw(); };
+$("tab-test").onclick = () => { tab = "test"; $("test").src = "import-test.html"; draw(); };
 $("update").onclick = async () => {
   if ($("update").dataset.act === "show") {
     shownMap = status.map_version;

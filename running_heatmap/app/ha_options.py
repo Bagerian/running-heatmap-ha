@@ -65,14 +65,14 @@ def build_config(options: dict) -> Config:
     if options.get("include_walks"):
         profiles["all"].append(ActivityType.WALK)
         profiles["walks"] = [ActivityType.WALK]
-        route_types.append(("Walk", "Walks", "#f472b6"))
+        route_types.append(("Walk", "Walks", "#db2777"))
     if options.get("include_rides"):
         profiles["all"].extend(_RIDES)
         profiles["rides"] = list(_RIDES)
         route_types += [
-            ("Ride", "Rides", "#facc15"),
-            ("Mountain Bike Ride", "Mountain bike", "#a78bfa"),
-            ("Gravel Ride", "Gravel rides", "#f87171"),
+            ("Ride", "Rides", "#ca8a04"),
+            ("Mountain Bike Ride", "Mountain bike", "#7c3aed"),
+            ("Gravel Ride", "Gravel rides", "#dc2626"),
         ]
     layer_panel.ROUTE_TYPES[:] = route_types
 

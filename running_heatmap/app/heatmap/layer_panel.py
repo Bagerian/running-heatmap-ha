@@ -30,9 +30,9 @@ LAYERS: list[tuple[str, str, str, str, bool]] = [
 
 # (canonical activity type, display label, route colour)
 ROUTE_TYPES = [
-    ("Run", "Runs", "#22d3ee"),
-    ("Trail Run", "Trail runs", "#4ade80"),
-    ("Hike", "Hikes", "#fb923c"),
+    ("Run", "Runs", "#0891b2"),
+    ("Trail Run", "Trail runs", "#16a34a"),
+    ("Hike", "Hikes", "#ea580c"),
 ]
 
 
@@ -293,7 +293,7 @@ _PANEL_JS_TMPL = """
     function routeStyle(activityType) {
       var zoom = mapObj.getZoom();
       var weight = zoom <= 3 ? 8.0 : zoom <= 5 ? 4.0 : zoom <= 8 ? 2.5 : zoom <= 11 ? 1.7 : zoom <= 14 ? 1.8 : zoom <= 16 ? 2.4 : 3.2;
-      var opacity = zoom <= 3 ? 1.0 : zoom <= 5 ? 0.90 : zoom <= 8 ? 0.65 : zoom <= 11 ? 0.38 : zoom <= 14 ? 0.36 : zoom <= 16 ? 0.44 : 0.54;
+      var opacity = zoom <= 3 ? 1.0 : zoom <= 5 ? 0.90 : zoom <= 8 ? 0.70 : zoom <= 11 ? 0.55 : zoom <= 14 ? 0.55 : zoom <= 16 ? 0.62 : 0.70;
       return {
         color: ROUTE_TYPE_META[activityType].colour,
         weight: weight,
@@ -439,6 +439,12 @@ _PANEL_JS_TMPL = """
             });
             routeRecords.push(record);
             loaded += 1;
+          });
+          // Only list the types there are activities of.
+          var present = {};
+          routeRecords.forEach(function(record) { present[record.activity.type] = true; });
+          document.querySelectorAll('input[name="route-type"]').forEach(function(input) {
+            input.closest("label").style.display = present[input.value] ? "" : "none";
           });
           setRouteStatus(loaded + " activities loaded");
           return routeRecords;

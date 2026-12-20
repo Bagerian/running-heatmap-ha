@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 
 import ha_options
 from heatmap import configure_logging
-from heatmap import garmin_test
+from heatmap import import_check
 from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
 from heatmap.admin import reimport_garmin
@@ -44,7 +44,7 @@ MAX_BODY = 1_000_000
 PAGES = {
     "/": APP_DIR / "shell.html",
     "/activities.html": APP_DIR / "heatmap" / "admin.html",
-    "/garmin-test.html": APP_DIR / "garmin_test.html",
+    "/import-test.html": APP_DIR / "import_test.html",
 }
 
 
@@ -167,8 +167,8 @@ def _friendly(message: str) -> str:
 updater = Updater(int(options.get("update_every_hours", 24)))
 
 
-class GarminTest:
-    """Temporary: runs the connection check in the background."""
+class GarminCheck:
+    """Runs the Garmin check in the background."""
 
     def __init__(self) -> None:
         self.running = False
@@ -182,7 +182,7 @@ class GarminTest:
 
     def _run(self) -> None:
         try:
-            self.rows = garmin_test.run(config, self.lines.append)
+            self.rows = import_check.garmin(config, self.lines.append)
         except Exception as err:
             log.exception("Garmin test failed")
             self.lines.append(f"✗ {type(err).__name__}: {err}")
@@ -193,7 +193,7 @@ class GarminTest:
         return {"running": self.running, "lines": list(self.lines), "rows": self.rows}
 
 
-garmin_check = GarminTest()
+garmin_check = GarminCheck()
 
 
 class Handler(HeatmapHandler):
@@ -227,6 +227,8 @@ class Handler(HeatmapHandler):
             self._send_json(updater.status())
         elif path == "/api/garmin-test":
             self._send_json(garmin_check.state())
+        elif path == "/api/strava-test":
+            self._send_json({"lines": import_check.strava(config), "left_out": import_check.left_out(config)})
         elif path == "/api/activities":
             try:
                 self._send_json(list_activities(config))

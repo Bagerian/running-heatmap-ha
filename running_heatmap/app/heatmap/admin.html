@@ -92,8 +92,6 @@
   Exclude activities you don't want on the map, then press <b>Update now</b>
   at the top to redraw it.
 </div>
-<div class="hint" id="note" style="font-size:14px;color:#ffb14b"></div>
-<div class="hint" id="report" style="font-size:14px;line-height:1.6;color:#ddd"></div>
 <table id="tbl">
   <thead>
     <tr>
@@ -187,19 +185,6 @@ function render() {
     </tr>`;
   }).join("");
 
-  // One line per year: how many were found, and why some aren't on the map.
-  const years = {};
-  for (const r of state.rows) {
-    const y = years[r.date.slice(0, 4)] ||= { found: 0, shown: 0, why: {} };
-    y.found++;
-    if (r.reason) y.why[r.reason] = (y.why[r.reason] || 0) + 1; else y.shown++;
-  }
-  document.getElementById("report").innerHTML = Object.keys(years).sort().reverse().map(k => {
-    const y = years[k];
-    const why = Object.entries(y.why).sort((a, b) => b[1] - a[1]).map(([w, n]) => `${esc(w)}: ${n}`).join(", ");
-    return `<b>${esc(k)}</b>: ${y.shown} of ${y.found} on the map${why ? ". Not shown: " + why : ""}`;
-  }).join("<br>");
-
   const total = state.rows.length;
   const shown = rows.length;
   const exc = state.rows.filter(r => r.excluded).length;
@@ -210,9 +195,6 @@ function render() {
 async function load() {
   const res = await fetch("api/activities");
   state.rows = await res.json();
-  const status = await (await fetch("api/status")).json();
-  document.getElementById("note").textContent = [status.strava_note,
-    status.without_gps ? `${status.without_gps} activities without GPS are left out.` : ""].filter(Boolean).join(" ");
   render();
 }
 

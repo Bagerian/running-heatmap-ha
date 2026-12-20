@@ -205,8 +205,11 @@ def route_name(activity_id: str) -> str:
 
 
 def has_no_gps(a: dict) -> bool:
-    """Whether Garmin itself says there is no route, so no download is needed."""
-    return a.get("hasPolyline") is False and a.get("startLatitude") is None
+    """Whether Garmin's own summary shows there is no route, so the file isn't
+    needed. Strength training and the like have no distance."""
+    if a.get("hasPolyline") is False and a.get("startLatitude") is None:
+        return True
+    return not a.get("distance") and a.get("startLatitude") is None
 
 
 def _activity_type(a: dict) -> str:
@@ -352,7 +355,7 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
 
 def _skip(index: dict[str, dict], e: dict) -> None:
     """Remember an activity without a route, with just enough to recognise it."""
-    index[e["id"]] = {"id": e["id"], "start_local": e["start_local"], "skip": True}
+    index[e["id"]] = {k: e[k] for k in ("id", "start_local", "name", "type")} | {"skip": True}
 
 
 def load(
