@@ -355,6 +355,17 @@ class StravaLanguageTests(unittest.TestCase):
         self.assertEqual(df["Activity Date"].iloc[0], pd.Timestamp("2025-12-08 15:45:52"))
         self.assertAlmostEqual(df["Distance"].iloc[0], 10520.3)
 
+    def test_temperatures_by_column_name(self) -> None:
+        row = _row(1, "8 gru 2025, 15:45:52", "Bieg", "10", "10000")
+        pl = self._read(PL + ",Maks. temperatura,Średnia temperatura,Temperatura pogody", row + ',,,"-3,5"')
+        self.assertTrue(pd.isna(pl["Watch Temperature"].iloc[0]))
+        self.assertEqual(pl["Weather Temperature"].iloc[0], -3.5)
+        en = self._read(PL + ",Max Temperature,Average Temperature,Weather Temperature", row + ",,21,")
+        self.assertEqual(en["Watch Temperature"].iloc[0], 21)
+        self.assertTrue(pd.isna(en["Weather Temperature"].iloc[0]))
+        # No temperature columns at all: empty, not an error.
+        self.assertTrue(self._read(PL, row)["Weather Temperature"].isna().all())
+
     def test_every_polish_month(self) -> None:
         months = "sty lut mar kwi maj cze lip sie wrz paź lis gru".split()
         self.assertEqual([parse_date(f"1 {m} 2020, 08:00:00").month for m in months], list(range(1, 13)))

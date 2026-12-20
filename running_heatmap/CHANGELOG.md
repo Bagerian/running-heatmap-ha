@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.0
+
+- Fun stats: new look. Total distance, climbing and time on your feet are shown big at the top, with bars for how far your distance would take you and a mountain for each Everest climbed. The other stats are compact tiles with icons.
+- Coldest and Hottest now also use the temperatures in the Strava export: the weather Strava looked up for the activity, or what the watch measured. The tile says which one it is.
+- Longest run, Longest time on feet and Most climbing have a new look and also show the other figures of that run.
+- Negative splits removed.
+
 ## 2.5.0
 
 - Records page: new look for the ranked cards. Your best time is shown big and gold with a trophy, and places 2–5 are listed below with silver and bronze dots and how far behind the best they are.

@@ -73,6 +73,8 @@ def _strava_rows(strava_dir: Path, store: RouteStore) -> list[dict]:
                 "distance_m": _opt_float(r.get("Distance")),
                 "moving_time_s": _opt_float(r.get("Moving Time")),
                 "elevation_gain_m": _opt_float(r.get("Elevation Gain")),
+                "temp_watch": _opt_float(r.get("Watch Temperature")),
+                "temp_weather": _opt_float(r.get("Weather Temperature")),
                 "has_file": (strava_dir / fn).exists(),
                 "state": store.state(strava_export.route_name(fn)),
             }

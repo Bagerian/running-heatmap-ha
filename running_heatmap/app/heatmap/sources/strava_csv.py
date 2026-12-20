@@ -40,6 +40,12 @@ _MONTHS = {
     )
     for number, name in enumerate(names.split(), 1)
 }
+# Temperature columns, found by name in English, Polish and German. The first is
+# what the watch measured, the second the weather Strava looked up for the start.
+_TEMP_COLUMNS = {
+    "Watch Temperature": re.compile(r"(average|avg|średn|sredn|durchschn).*temp|temp.*(średn|sredn)", re.I),
+    "Weather Temperature": re.compile(r"(weather|wetter|pogod).*temp|temp.*(pogod|wetter)", re.I),
+}
 _TIME = r"(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m)?"
 _DAY_FIRST = re.compile(rf"(\d{{1,2}})\.?\s+([^\W\d]{{3}})[^\W\d]*\.?\s+(\d{{4}}),?\s+{_TIME}", re.I)
 _MONTH_FIRST = re.compile(rf"([^\W\d]{{3}})[^\W\d]*\.?\s+(\d{{1,2}}),?\s+(\d{{4}}),?\s+{_TIME}", re.I)
@@ -140,7 +146,8 @@ def read_activities(strava_dir: Path) -> pd.DataFrame:
     """Activities that have a track file, with English column names.
 
     Columns: Activity ID, Activity Date (timestamp), Activity Name, Activity
-    Type, Filename, Moving Time (s), Distance (m), Elevation Gain (m).
+    Type, Filename, Moving Time (s), Distance (m), Elevation Gain (m), Watch
+    Temperature and Weather Temperature (°C, empty when Strava has none).
     """
     raw = pd.read_csv(strava_dir / "activities.csv", dtype=str, encoding="utf-8-sig")
 
@@ -162,6 +169,11 @@ def read_activities(strava_dir: Path) -> pd.DataFrame:
         named = normalize(raw)
         names = ["Activity ID", "Activity Date", "Activity Name", "Activity Type", "Filename", *_OFFSETS]
         out = pd.DataFrame({n: named.get(n, pd.Series(index=raw.index, dtype=str)) for n in names})
+
+    for name, pattern in _TEMP_COLUMNS.items():
+        i = next((i for i, c in enumerate(raw.columns) if pattern.search(str(c))), None)
+        temp = _numbers(raw.iloc[:, i].astype("string")) if i is not None else pd.Series(index=raw.index, dtype=float)
+        out[name] = temp.where(temp.between(-50, 60))
 
     out = out[out["Filename"].notna()].copy()
     for name in _OFFSETS:

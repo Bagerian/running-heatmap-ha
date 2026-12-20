@@ -67,6 +67,7 @@ def build(config: Config) -> dict:
                 "elev": r["elevation_gain_m"] or 0,
                 "stats": stats,
                 "run": r["type"] in RUN_TYPES,
+                **_temperature(r, stats),
             }
         )
     acts.sort(key=lambda a: a["start"])
@@ -86,6 +87,23 @@ def build(config: Config) -> dict:
         "charts": _charts(acts, recent_runs),
         "colours": {kind: colour for kind, _, colour in layer_panel.ROUTE_TYPES},
     }
+
+
+def _temperature(row: dict, stats: dict) -> dict:
+    """Temperature for one activity and where it came from.
+
+    The weather Strava looked up comes first: watches read warm from body heat.
+    Then the average the watch recorded in the track file, then the one Strava
+    lists for it.
+    """
+    for value, source in (
+        (row.get("temp_weather"), "weather"),
+        ((stats.get("temp") or [None, None, None])[2], "watch"),
+        (row.get("temp_watch"), "watch"),
+    ):
+        if value is not None:
+            return {"temp": round(value, 1), "temp_from": source}
+    return {"temp": None, "temp_from": None}
 
 
 def _ref(a: dict, **extra: object) -> dict:
@@ -170,7 +188,7 @@ def _longest(runs: list[dict]) -> list[dict]:
                     "label": label,
                     "value": best[key],
                     "unit": unit,
-                    "activity": _ref(best),
+                    "activity": _ref(best, km=best["km"], secs=best["secs"], elev=best["elev"]),
                 }
             )
     return out
@@ -195,9 +213,6 @@ def _speed(acts: list[dict], runs: list[dict]) -> dict:
                     "pace": sum(a["secs"] for a in inside) / km,
                 }
             )
-    halves = [
-        a["stats"]["half"] for a in runs if a["km"] >= 3 and a["stats"].get("half")
-    ]  # noqa: PLR2004
     by_type = []
     for kind in sorted({a["type"] for a in acts}):
         group = [a for a in acts if a["type"] == kind and a["secs"]]
@@ -218,10 +233,6 @@ def _speed(acts: list[dict], runs: list[dict]) -> dict:
         "top_speed": [_ref(a, secs=s, kmh=100 / s * 3.6) for s, a in top[:TOP]],
         "fastest_pace": [_ref(a, pace=p, km=a["km"]) for p, a in fastest_pace[:TOP]],
         "pace_by_length": bands,
-        "negative_splits": {
-            "faster": sum(1 for h in halves if h[1] < h[0]),
-            "of": len(halves),
-        },
         "by_type": by_type,
     }
 
@@ -255,7 +266,9 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
     earliest = min(minutes, key=lambda x: x[0], default=None)
 
     lengths = Counter(round(a["km"]) for a in runs if a["km"] >= 1)
-    with_temp = [a for a in acts if a["stats"].get("temp")]
+    with_temp = [a for a in acts if a["temp"] is not None]
+    cold = min(with_temp, key=lambda a: a["temp"], default=None)
+    hot = max(with_temp, key=lambda a: a["temp"], default=None)
     with_hr = [a for a in runs if a["stats"].get("hr")]
 
     def when(a: dict) -> dict:
@@ -278,22 +291,8 @@ def _fun(acts: list[dict], runs: list[dict]) -> dict:
         else None,
         "weekdays": Counter(a["start"].strftime("%A") for a in acts).most_common(),
         "usual_km": lengths.most_common(1)[0] if lengths else None,
-        "coldest": _ref(
-            min(with_temp, key=lambda a: a["stats"]["temp"][2]),
-            temp=min(with_temp, key=lambda a: a["stats"]["temp"][2])["stats"]["temp"][
-                2
-            ],
-        )
-        if with_temp
-        else None,
-        "hottest": _ref(
-            max(with_temp, key=lambda a: a["stats"]["temp"][2]),
-            temp=max(with_temp, key=lambda a: a["stats"]["temp"][2])["stats"]["temp"][
-                2
-            ],
-        )
-        if with_temp
-        else None,
+        "coldest": _ref(cold, temp=cold["temp"], temp_from=cold["temp_from"]) if with_temp else None,
+        "hottest": _ref(hot, temp=hot["temp"], temp_from=hot["temp_from"]) if with_temp else None,
         "highest_hr": _ref(
             best := max(with_hr, key=lambda a: a["stats"]["hr"][0]),
             hr=best["stats"]["hr"][0],

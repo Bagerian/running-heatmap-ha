@@ -21,9 +21,6 @@
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .empty { color: var(--muted); }
-  .tile .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .tile .label { color: var(--muted); font-size: 12px; }
-  .tile .extra { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .chart { position: relative; height: 260px; }
   .cal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(8px, 1fr); gap: 3px; overflow-x: auto; padding-bottom: 4px; }
   .cal span { aspect-ratio: 1; max-height: 22px; border-radius: 2px; background: #262626; }
@@ -46,6 +43,37 @@
   .podium .time { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .podium .gap { font-size: 11px; color: #7a7a7a; font-variant-numeric: tabular-nums; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .podium .row .when { font-size: 11px; }
+  .ic { display: inline-flex; flex: none; }
+  .chip { width: 36px; height: 36px; flex: none; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+  .hero { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .hero .card { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .hero .main { background: linear-gradient(135deg, #2a2312, var(--card) 70%); }
+  .hero .label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .hero .main .label { color: #c9b27a; }
+  .hero .big { font-size: 32px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .hero .main .big { font-size: 44px; color: #f0c75e; }
+  .hero .side { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 10px; }
+  .hero .extra { font-size: 12px; color: #8a8a8a; }
+  .journey { display: flex; flex-direction: column; gap: 9px; }
+  .journey .name { display: flex; justify-content: space-between; font-size: 12px; color: #bbb; margin-bottom: 5px; }
+  .journey .name span:last-child { color: #8a8a8a; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; border-radius: 3px; background: #2a2a2a; }
+  .bar div { height: 6px; border-radius: 3px; background: #e5b84b; }
+  .peaks { display: flex; flex-wrap: wrap; gap: 2px; }
+  .mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .mini .card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .mini .label { font-size: 11px; color: var(--muted); }
+  .mini .value { font-size: 18px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .mini .extra { font-size: 11px; color: #7a7a7a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini .extra a, .best3 .when a { border-bottom: none; }
+  .best3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin-top: 12px; }
+  .best3 .card { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; background: linear-gradient(135deg, #221d12, var(--card) 75%); border-color: #3a3020; }
+  .best3 .chip { background: #e5b84b22; }
+  .best3 .label { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #c9b27a; }
+  .best3 .value { font-size: 28px; font-weight: 700; color: #f0c75e; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .best3 .facts { font-size: 12px; color: #bbb; margin-top: 2px; }
+  .best3 .when { font-size: 12px; color: var(--muted); }
+  @media (max-width: 800px) { .hero { grid-template-columns: 1fr; } .hero .main .big { font-size: 36px; } }
   @media (max-width: 500px) { .wide { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -77,13 +105,31 @@ const fmtDate = iso => new Date(iso.length > 10 ? iso : iso + "T12:00").toLocale
 const fmtClock = m => `${two(Math.floor(m / 60) % 24)}:${two(Math.round(m % 60))}`;
 const link = a => el("a", { href: LINKS[a.source](a.id), target: "_blank", rel: "noopener", title: `${a.name || a.type} · open on ${a.source === "strava" ? "Strava" : "Garmin"}` }, fmtDate(a.date));
 
+const ICONS = {
+  route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
+  mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  sunrise: '<path d="M12 2v8M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M8 6l4-4 4 4M16 18a4 4 0 0 0-8 0"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
+  snow: '<path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7z"/>',
+  ruler: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+};
+function icon(name, colour, size = 18) {
+  const span = el("span", { class: "ic" });
+  span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${colour}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  return span;
+}
+const chip = (name, colour) => { const c = el("div", { class: "chip" }, icon(name, colour)); c.style.background = colour + "22"; return c; };
+
 function table(head, rows) {
   return el("table", {},
     el("thead", {}, el("tr", {}, ...head.map(h => el("th", { class: h.num ? "num" : "" }, h.label)))),
     el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map((v, i) => el("td", { class: head[i].num ? "num" : head[i].cls || "" }, v))))));
-}
-function tile(label, value, extra) {
-  return el("div", { class: "card tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), extra ? el("div", { class: "extra" }, ...[].concat(extra)) : null);
 }
 
 // Cards and tiles without data are left out, and so is a section with nothing in it.
@@ -116,13 +162,18 @@ function records(d) {
 
 function longest(d) {
   const show = { km: v => fmtKm(v, 2), s: v => fmtTime(v), m: v => `${Math.round(v).toLocaleString()} m` };
-  const g = grid(...d.longest.map(l => tile(l.label, show[l.unit](l.value), link(l.activity))));
-  if (g) g.style.marginTop = "12px";
-  return g ? [g] : [];
+  const icons = { km: "route", s: "clock", m: "mountain" };
+  // The other figures of the same run, without repeating the one in the title.
+  const facts = (l, a) => [l.unit !== "km" ? fmtKm(a.km, 1) : null, l.unit !== "s" && a.secs ? fmtTime(a.secs) : null,
+    l.unit !== "m" && a.elev ? `${Math.round(a.elev)} m up` : null].filter(Boolean).join(" · ");
+  if (!d.longest.length) return [];
+  return [el("div", { class: "best3" }, ...d.longest.map(l => el("div", { class: "card" }, chip(icons[l.unit], "#e5b84b"),
+    el("div", {}, el("div", { class: "label" }, l.label), el("div", { class: "value" }, show[l.unit](l.value)),
+      el("div", { class: "facts" }, facts(l, l.activity)), el("div", { class: "when" }, link(l.activity))))))];
 }
 
 function speed(d) {
-  const s = d.speed, ns = s.negative_splits;
+  const s = d.speed;
   return section(`Speed (runs${since(d)})`, grid(
     podium("Top speed (fastest 100 m)", s.top_speed.map(t => ({ value: `${t.kmh.toFixed(1)} km/h`,
       gap: `−${(s.top_speed[0].kmh - t.kmh).toFixed(1)}`, activity: t }))),
@@ -131,35 +182,57 @@ function speed(d) {
     card("Usual pace by run length", s.pace_by_length.map(b => [b.to > 100 ? `${b.from}+ km` : `${b.from}–${b.to} km`, String(b.runs), fmtPace(b.pace)]),
       [{ label: "Length" }, { label: "Runs", num: 1 }, { label: "Average pace", num: 1 }]),
     card("Speed per activity type", s.by_type.map(t => [t.type, String(t.count), `${t.avg_kmh.toFixed(1)} km/h`, t.top_kmh ? `${t.top_kmh.toFixed(1)} km/h` : "—"]),
-      [{ label: "Type" }, { label: "Count", num: 1 }, { label: "Average", num: 1 }, { label: "Top", num: 1 }]),
-    ns.of ? tile("Negative splits", `${Math.round(ns.faster / ns.of * 100)}%`, `${ns.faster} of ${ns.of} runs of 3 km or more had a faster second half`) : null));
+      [{ label: "Type" }, { label: "Count", num: 1 }, { label: "Average", num: 1 }, { label: "Top", num: 1 }])));
 }
 
 function fun(d) {
   const f = d.fun;
   if (!f || !f.km_all) return [];
-  const around = [["marathons", 42.195, "of a marathon"], ["times Poland from north to south", 650, "of Poland from north to south"],
-    ["times around the Earth", 40075, "of the way around the Earth"], ["times the way to the Moon", 384400, "of the way to the Moon"]]
-    .map(([many, km, part]) => [f.km_all / km, many, part]).filter(([r]) => r >= 0.01)
-    .map(([r, many, part]) => r >= 1 ? `${r.toLocaleString(undefined, { maximumFractionDigits: r >= 10 ? 0 : 1 })} ${many}` : `${Math.round(r * 100)}% ${part}`);
   const range = r => r.count > 1 ? `${fmtDate(r.from)} – ${fmtDate(r.to)}` : "";
-  const t = [
-    tile("Total distance", fmtKm(f.km_all, 0), `Runs: ${fmtKm(f.km_runs, 0)}. All together: ${around.join(", ")}.`),
-    tile("Total climbing", `${Math.round(f.climb_m).toLocaleString()} m`, `${(f.climb_m / 8849).toFixed(2)}× Mount Everest`),
-    tile("Time on your feet", `${Math.floor(f.secs / 86400)} d ${Math.floor(f.secs % 86400 / 3600)} h`, `${Math.round(f.secs / 3600).toLocaleString()} hours`),
-    tile("Longest streak", `${f.streak_days.count} days`, range(f.streak_days)),
-    tile("Longest weekly streak", `${f.streak_weeks.count} weeks`, range(f.streak_weeks)),
-    tile("Biggest week", fmtKm(f.biggest_week.km), `Week of ${fmtDate(f.biggest_week.start)}`),
-    tile("Biggest month", fmtKm(f.biggest_month.km), new Date(f.biggest_month.month + "-15").toLocaleDateString(undefined, { year: "numeric", month: "long" })),
-    f.earliest_start ? tile("Earliest start", fmtClock(f.earliest_start.minutes), link(f.earliest_start.activity)) : null,
-    f.latest_finish ? tile("Latest finish", fmtClock(f.latest_finish.minutes), link(f.latest_finish.activity)) : null,
-    tile("Favourite weekday", f.weekdays[0][0], f.weekdays.map(([d, n]) => `${d.slice(0, 3)} ${n}`).join(" · ")),
-    f.usual_km ? tile("Usual run distance", `${f.usual_km[0]} km`, `${f.usual_km[1]} runs of about that length`) : null,
-    f.coldest ? tile("Coldest", `${f.coldest.temp} °C`, link(f.coldest)) : null,
-    f.hottest ? tile("Hottest", `${f.hottest.temp} °C`, [link(f.hottest), ". Watch thermometers read warm."]) : null,
-    f.highest_hr ? tile("Highest average heart rate", `${f.highest_hr.hr} bpm`, link(f.highest_hr)) : null,
-  ];
-  return section("Fun stats", grid(...t));
+  const month = m => new Date(m + "-15").toLocaleDateString(undefined, { year: "numeric", month: "long" });
+
+  // Big totals. Distance is shown against a few well-known distances: the three biggest it reaches at least 1% of.
+  const goals = [["Marathon", 42.195], ["Poland, north to south", 650], ["Around the Earth", 40075], ["To the Moon", 384400]]
+    .filter(([, km]) => f.km_all / km >= 0.01).slice(-3);
+  const journey = el("div", { class: "journey" }, ...goals.map(([name, km]) => {
+    const r = f.km_all / km;
+    const bar = el("div", { class: "bar" }, el("div"));
+    bar.firstChild.style.width = `${Math.min(100, r * 100)}%`;
+    return el("div", {}, el("div", { class: "name" }, el("span", {}, name),
+      el("span", {}, r >= 1 ? `${r.toLocaleString(undefined, { maximumFractionDigits: r >= 10 ? 0 : 1 })}×` : `${Math.round(r * 100)}%`)), bar);
+  }));
+  const everests = f.climb_m / 8849, whole = Math.floor(everests);
+  const peaks = el("div", { class: "peaks" }, ...Array.from({ length: Math.min(whole, 12) }, () => icon("mountain", "#e5b84b", 22)),
+    whole < 12 && everests % 1 >= 0.05 ? icon("mountain", "#5a4a20", 22) : null);
+  const hours = f.secs / 3600;
+  const hero = el("div", { class: "hero" },
+    el("div", { class: "card main" }, el("div", { class: "label" }, icon("route", "#e5b84b", 16), "Total distance"),
+      el("div", { class: "big" }, fmtKm(f.km_all, 0), el("span", { class: "side" }, `runs ${fmtKm(f.km_runs, 0)}`)), goals.length ? journey : null),
+    el("div", { class: "card" }, el("div", { class: "label" }, icon("mountain", "#e5b84b", 16), "Climbing"),
+      el("div", { class: "big" }, `${Math.round(f.climb_m).toLocaleString()} m`), peaks,
+      el("div", { class: "extra" }, `${everests.toFixed(2)}× Mount Everest`)),
+    el("div", { class: "card" }, el("div", { class: "label" }, icon("clock", "#e5b84b", 16), "Time on your feet"),
+      el("div", { class: "big" }, `${Math.floor(f.secs / 86400)} d ${Math.floor(f.secs % 86400 / 3600)} h`),
+      el("div", { class: "extra" }, `${Math.round(hours).toLocaleString()} hours · about ${Math.round(hours / 8).toLocaleString()} working days`)));
+
+  const mini = (ic, colour, label, value, extra) => el("div", { class: "card" }, chip(ic, colour),
+    el("div", { style: "min-width: 0" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value),
+      extra ? el("div", { class: "extra" }, ...[].concat(extra)) : null));
+  const weather = t => t.temp_from === "weather" ? " · weather" : " · watch";
+  const tiles = el("div", { class: "mini" }, ...[
+    mini("flame", "#f08c3c", "Longest streak", `${f.streak_days.count} days`, range(f.streak_days)),
+    mini("calendar", "#5bb0f0", "Longest weekly streak", `${f.streak_weeks.count} weeks`, range(f.streak_weeks)),
+    mini("trophy", "#e5b84b", "Biggest week", fmtKm(f.biggest_week.km), `Week of ${fmtDate(f.biggest_week.start)}`),
+    mini("trophy", "#e5b84b", "Biggest month", fmtKm(f.biggest_month.km), month(f.biggest_month.month)),
+    f.earliest_start ? mini("sunrise", "#f0b44b", "Earliest start", fmtClock(f.earliest_start.minutes), link(f.earliest_start.activity)) : null,
+    f.latest_finish ? mini("moon", "#9b8cf0", "Latest finish", fmtClock(f.latest_finish.minutes), link(f.latest_finish.activity)) : null,
+    mini("calendar", "#5bb0f0", "Favourite weekday", f.weekdays[0][0], f.weekdays.slice(0, 3).map(([d, n]) => `${d.slice(0, 3)} ${n}`).join(" · ")),
+    f.usual_km ? mini("ruler", "#5bb0f0", "Usual run distance", `${f.usual_km[0]} km`, `${f.usual_km[1]} runs of about that length`) : null,
+    f.coldest ? mini("snow", "#7cc6f0", "Coldest", `${f.coldest.temp} °C`, [link(f.coldest), weather(f.coldest)]) : null,
+    f.hottest ? mini("sun", "#f08c3c", "Hottest", `${f.hottest.temp} °C`, [link(f.hottest), weather(f.hottest)]) : null,
+    f.highest_hr ? mini("heart", "#e2725b", "Highest average heart rate", `${f.highest_hr.hr} bpm`, link(f.highest_hr)) : null,
+  ].filter(Boolean));
+  return section("Fun stats", el("div", {}, hero, tiles));
 }
 
 function chartCard(title, id, extra) {
