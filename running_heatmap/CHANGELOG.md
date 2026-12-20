@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.0
+
+- Records page: new look for the ranked cards. Your best time is shown big and gold with a trophy, and places 2–5 are listed below with silver and bronze dots and how far behind the best they are.
+- Top speed and Fastest whole run use the same look.
+- Dates are smaller and grey.
+
 ## 2.4.0
 
 - New setting, Records from: personal records, speed stats and record progression only use runs from this month on. Set to 2026-05.

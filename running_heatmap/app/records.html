@@ -29,6 +29,23 @@
   .cal span { aspect-ratio: 1; max-height: 22px; border-radius: 2px; background: #262626; }
   .scale { display: flex; gap: 3px; align-items: center; color: var(--muted); font-size: 12px; margin-top: 6px; }
   .scale span { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+  .podium { padding: 0; overflow: hidden; }
+  .podium .top { padding: 16px 18px 14px; background: #221d12; border-bottom: 1px solid #3a3020; }
+  .podium .head { display: flex; justify-content: space-between; align-items: center; }
+  .podium h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #c9b27a; }
+  .podium .best { margin-top: 6px; font-size: 32px; font-weight: 700; line-height: 1.1; color: #f0c75e; font-variant-numeric: tabular-nums; }
+  .podium .when, .podium .row .when { font-size: 12px; color: var(--muted); }
+  .podium .when a, .podium .row a { border-bottom: none; }
+  .podium .rest { padding: 4px 18px 10px; }
+  .podium .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .podium .row + .row { border-top: 1px solid #262626; }
+  .podium .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #4a4a4a; }
+  .podium .row:nth-child(1) .dot { background: #c9ced6; }
+  .podium .row:nth-child(2) .dot { background: #cd8b5c; }
+  .podium .rank { font-size: 12px; color: #8a8a8a; width: 14px; }
+  .podium .time { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .podium .gap { font-size: 11px; color: #7a7a7a; font-variant-numeric: tabular-nums; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .podium .row .when { font-size: 11px; }
   @media (max-width: 500px) { .wide { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -75,10 +92,26 @@ const grid = (...items) => items.some(Boolean) ? el("div", { class: "grid" }, ..
 const section = (title, body) => body ? [el("h2", {}, title), body] : [];
 const since = d => d.records_from ? ` since ${new Date(d.records_from + "-15").toLocaleDateString(undefined, { year: "numeric", month: "long" })}` : "";
 
+const TROPHY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e5b84b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>';
+
+// A ranked card: the best result big and gold on top, places 2–5 below with how far behind the best they are.
+// items: [{ value, gap, note, activity }]; note is shown next to the best result's date.
+function podium(title, items) {
+  if (!items.length) return null;
+  const [best, ...rest] = items;
+  const head = el("div", { class: "head" }, el("h3", {}, title));
+  head.insertAdjacentHTML("beforeend", TROPHY);
+  return el("div", { class: "card podium" },
+    el("div", { class: "top" }, head, el("div", { class: "best" }, best.value), el("div", { class: "when" }, link(best.activity), best.note ? ` · ${best.note}` : null)),
+    rest.length ? el("div", { class: "rest" }, ...rest.map((r, i) => el("div", { class: "row" },
+      el("span", { class: "dot" }), el("span", { class: "rank" }, String(i + 2)), el("span", { class: "time" }, r.value),
+      el("span", { class: "gap" }, r.gap || ""), el("span", { class: "when" }, link(r.activity))))) : null);
+}
+const behind = s => Math.round(s) > 0 ? `+${fmtTime(s)}` : "same time";
+
 function records(d) {
   return section(`Personal records (runs${since(d)})`, grid(...d.efforts.map(e =>
-    card(e.name, e.top.map((t, i) => [String(i + 1), fmtTime(t.secs), link(t)]),
-      [{ label: "#" }, { label: "Time", num: 1 }, { label: "Date" }]))));
+    podium(e.name, e.top.map(t => ({ value: fmtTime(t.secs), gap: behind(t.secs - e.top[0].secs), activity: t }))))));
 }
 
 function longest(d) {
@@ -91,10 +124,10 @@ function longest(d) {
 function speed(d) {
   const s = d.speed, ns = s.negative_splits;
   return section(`Speed (runs${since(d)})`, grid(
-    card("Top speed (fastest 100 m)", s.top_speed.map(t => [`${t.kmh.toFixed(1)} km/h`, link(t)]),
-      [{ label: "Speed", num: 1 }, { label: "Date" }]),
-    card("Fastest whole run (5 km or more)", s.fastest_pace.map(t => [fmtPace(t.pace), fmtKm(t.km), link(t)]),
-      [{ label: "Pace", num: 1 }, { label: "Distance", num: 1 }, { label: "Date" }]),
+    podium("Top speed (fastest 100 m)", s.top_speed.map(t => ({ value: `${t.kmh.toFixed(1)} km/h`,
+      gap: `−${(s.top_speed[0].kmh - t.kmh).toFixed(1)}`, activity: t }))),
+    podium("Fastest whole run (5 km or more)", s.fastest_pace.map(t => ({ value: fmtPace(t.pace),
+      gap: fmtKm(t.km), note: fmtKm(t.km), activity: t }))),
     card("Usual pace by run length", s.pace_by_length.map(b => [b.to > 100 ? `${b.from}+ km` : `${b.from}–${b.to} km`, String(b.runs), fmtPace(b.pace)]),
       [{ label: "Length" }, { label: "Runs", num: 1 }, { label: "Average pace", num: 1 }]),
     card("Speed per activity type", s.by_type.map(t => [t.type, String(t.count), `${t.avg_kmh.toFixed(1)} km/h`, t.top_kmh ? `${t.top_kmh.toFixed(1)} km/h` : "—"]),
