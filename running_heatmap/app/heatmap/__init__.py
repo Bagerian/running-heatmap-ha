@@ -60,6 +60,7 @@ def sync_intervals_icu(config: Config) -> intervals_icu.SyncResult:
         config.resolved_intervals_icu_cache_dir(),
         athlete_id=athlete_id,
         api_key=api_key,
+        periods=config.import_periods(),
     )
 
 

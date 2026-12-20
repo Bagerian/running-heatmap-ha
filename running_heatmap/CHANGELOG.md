@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Imports only chosen months instead of the whole history, which needs far fewer requests.
+- Leaves a short pause between requests. If intervals.icu still asks it to slow down, it keeps what it has and continues an hour later.
+
 ## 1.0.0
 
 First version, based on [akanz1/running-heatmap](https://github.com/akanz1/running-heatmap) commit `6096595`.

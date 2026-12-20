@@ -178,10 +178,10 @@ def load_all(config: Config) -> tuple[pd.DataFrame, float | None, float | None]:
     """
     strava_dir = config.resolved_activities_dir()
     log.info("Source: strava_export at %s", strava_dir)
-    df_strava = strava_export.load(strava_dir, excluded_ids=config.all_excluded_strava_ids())
+    df_strava = strava_export.load(strava_dir, excluded_ids=config.all_excluded_strava_ids(), periods=config.import_periods())
 
     icu_dir = config.resolved_intervals_icu_cache_dir()
-    df_icu = intervals_icu.load(icu_dir, excluded_ids=config.all_excluded_intervals_ids())
+    df_icu = intervals_icu.load(icu_dir, excluded_ids=config.all_excluded_intervals_ids(), periods=config.import_periods())
     if not df_icu.empty:
         log.info("Source: intervals.icu cache at %s", icu_dir)
 

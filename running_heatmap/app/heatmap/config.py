@@ -7,6 +7,9 @@ from dataclasses import field
 from enum import StrEnum
 from pathlib import Path
 
+from heatmap.periods import parse_periods
+from heatmap.periods import Period
+
 # Project root = parent of the `heatmap/` package directory.
 # Anchoring paths here means `make run` works regardless of CWD.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -97,6 +100,12 @@ class Config:
     date_from: str | None = None
     date_to: str | None = None
 
+    # Whole months to import, e.g. "2013-06..2013-08, 2014-01", and the month
+    # from which everything is imported. Both empty = everything. Limits what
+    # is requested from intervals.icu as well as what is drawn.
+    import_months: str = ""
+    import_from: str = ""
+
     # --- Geographic filter --------------------------------------------------
     # Manual home center. None = auto-detected from densest start-point cluster.
     # Only used when radius_km or track_clip_radius_km is set.
@@ -167,6 +176,9 @@ class Config:
     auto_range_pct: int = 5
 
     # --- Path helpers -------------------------------------------------------
+
+    def import_periods(self) -> list[Period] | None:
+        return parse_periods(self.import_months, self.import_from)
 
     def resolved_activities_dir(self) -> Path:
         """Return the export folder. Missing dir / activities.csv is allowed —

@@ -24,6 +24,8 @@ To refresh it later, copy a newer ZIP to the same folder. Activities found in bo
 
 | Setting | What it does |
 |---|---|
+| Past months to import | The only past months the app asks for, such as `2016-07..2016-12, 2018-04`. |
+| Import everything from | All activities from this month on are imported. Leave both settings empty to import your whole history. |
 | Update every (hours) | How often to check for new activities. `0` turns the schedule off. |
 | Map detail | 12 to 17. Higher is sharper when zoomed in, but needs several times more time, memory and disk space per step. The app lowers it by itself when memory is short. |
 | Include walks / rides | Adds those activity types. |
@@ -39,6 +41,8 @@ Open the heatmap, select **Activities**, press **exclude** on a row, then **Upda
 
 - **"intervals.icu refused the login"**: copy the API key and athlete ID again, without spaces.
 - **"The device ran out of memory"**: lower **Map detail** by one and restart the app.
+- **"intervals.icu asked the app to slow down"**: nothing to do. The app carries on by itself in an hour.
+- **An activity is missing**: check that its month is listed in the settings.
 - **No activities found**: indoor activities have no GPS and are left out. Walks and rides are off until you turn them on.
 - Anything else: the **Log** tab shows what the app was doing.
 

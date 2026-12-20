@@ -28,6 +28,7 @@ from heatmap.admin import set_excluded
 from heatmap.serve import HeatmapHandler
 from main import config
 from main import options
+from main import RETRY_SOON
 
 log = logging.getLogger("server")
 
@@ -52,6 +53,7 @@ class Updater:
         self.running = False
         self.step = ""
         self.error: str | None = None
+        self.retry_soon = False
         self.finished_at: float | None = None
 
     def start(self) -> None:
@@ -74,7 +76,7 @@ class Updater:
                     self.error = "The update could not be started. See the Log tab."
                 finally:
                     self.running = False
-            self.wake.wait(self.interval_s or None)
+            self.wake.wait(3600 if self.retry_soon else self.interval_s or None)
 
     def _run_once(self) -> None:
         self.running, self.step = True, "Starting"
@@ -107,6 +109,7 @@ class Updater:
         code = proc.wait()
 
         self.finished_at = time.time()
+        self.retry_soon = code == RETRY_SOON
         if code == 0:
             self.error = None
         elif code == -9:  # noqa: PLR2004

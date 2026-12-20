@@ -14,6 +14,7 @@ import httpx
 import ha_options
 from heatmap import layer_panel
 from heatmap.config import Config
+from heatmap.periods import parse_periods
 from heatmap.sources import intervals_icu
 from heatmap.tiles import build_pyramid
 from heatmap.tiles import fit_zoom_to_memory
@@ -62,9 +63,9 @@ class SyncTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
 
-    def _sync(self, client: type) -> intervals_icu.SyncResult:
+    def _sync(self, client: type, periods: list | None = None) -> intervals_icu.SyncResult:
         with patch.object(intervals_icu, "IntervalsIcuClient", client):
-            return intervals_icu.sync(self.dir, athlete_id="0", api_key="k")
+            return intervals_icu.sync(self.dir, athlete_id="0", api_key="k", periods=periods)
 
     def test_truncated_listings_lose_nothing(self) -> None:
         self.assertEqual(self._sync(_fake_client(_activities(1500))).downloaded, 1500)
@@ -80,6 +81,37 @@ class SyncTests(unittest.TestCase):
             self._sync(_fake_client(acts, crash_on="i400"))
         self._sync(_fake_client(acts))
         self.assertEqual(len(json.loads((self.dir / "index.json").read_text())), 800)
+
+
+    def test_only_chosen_periods_are_requested(self) -> None:
+        asked: list[tuple[str, str]] = []
+        client = _fake_client(_activities(400))
+        listing = client.list_activities
+        client.list_activities = lambda s, lo, hi: asked.append((lo, hi)) or listing(s, lo, hi)
+        today = date.today()
+        periods = [(today - timedelta(days=300), today - timedelta(days=280)), (today - timedelta(days=10), today)]
+
+        self.assertEqual(self._sync(client, periods).downloaded, 21 + 11)
+        self.assertEqual(asked, [(lo.isoformat(), hi.isoformat()) for lo, hi in periods])
+
+        asked.clear()
+        self.assertEqual(self._sync(client, periods).downloaded, 0)
+        self.assertEqual(len(asked), 1)  # daily check: recent days only
+
+        wider = [(today - timedelta(days=200), today - timedelta(days=190)), *periods]
+        self.assertEqual(self._sync(client, sorted(wider)).downloaded, 11)
+
+    def test_month_settings(self) -> None:
+        periods = parse_periods("2013-06..2013-08, 2013-09, 2016-02", "2026-05", today=date(2026, 12, 20))
+        self.assertEqual(
+            periods,
+            [
+                (date(2013, 6, 1), date(2013, 9, 30)),
+                (date(2016, 2, 1), date(2016, 2, 29)),
+                (date(2026, 5, 1), date(2026, 12, 20)),
+            ],
+        )
+        self.assertIsNone(parse_periods("", ""))
 
 
 class MemoryTests(unittest.TestCase):

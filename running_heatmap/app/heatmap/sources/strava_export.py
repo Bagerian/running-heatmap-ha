@@ -16,10 +16,13 @@ from tqdm import tqdm
 
 from heatmap.localization import normalize
 from heatmap.parsers import parse_track
+from heatmap.periods import in_periods
 from heatmap.sources import CANONICAL_COLS
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from heatmap.periods import Period
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +83,9 @@ def _empty() -> pd.DataFrame:
     )
 
 
-def load(strava_dir: Path, excluded_ids: list[str] | None = None) -> pd.DataFrame:
+def load(
+    strava_dir: Path, excluded_ids: list[str] | None = None, periods: list[Period] | None = None
+) -> pd.DataFrame:
     """Load all Strava activities with a track file into the canonical schema.
 
     `excluded_ids` drops the matching activities (by Strava Activity ID, as a
@@ -98,6 +103,9 @@ def load(strava_dir: Path, excluded_ids: list[str] | None = None) -> pd.DataFram
     raw = normalize(raw)
     raw["Activity Date"] = pd.to_datetime(raw["Activity Date"], format="mixed", dayfirst=True)
     raw = raw[raw["Filename"].notna()].copy()  # drop indoor / manual entries
+    raw = raw[[in_periods(d.date(), periods) for d in raw["Activity Date"]]].copy()
+    if raw.empty:
+        return _empty()
     if excluded_ids:
         before = len(raw)
         raw = raw[~raw["Activity ID"].astype(str).isin(excluded_ids)].copy()

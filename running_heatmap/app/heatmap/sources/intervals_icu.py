@@ -30,10 +30,13 @@ from tqdm import tqdm
 
 from heatmap.localization import ACTIVITY_TYPE_ALIASES
 from heatmap.parsers import parse_track
+from heatmap.periods import in_periods
 from heatmap.sources import CANONICAL_COLS
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from heatmap.periods import Period
 
 log = logging.getLogger(__name__)
 
@@ -41,9 +44,14 @@ BASE_URL = "https://intervals.icu/api/v1"
 LISTING_OLDEST_FALLBACK = "2010-01-01"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 6
+REQUEST_PAUSE_S = 0.5  # stay well clear of the request limit
 NO_FILE_STATUSES = {400, 404, 410, 422}
 # Listings have been seen cut off at about 183 entries, so stay well below.
 LISTING_SPLIT_AT = 100
+
+
+class IntervalsBusyError(RuntimeError):
+    """Too many requests; worth trying again later."""
 
 
 class IntervalsAuthError(RuntimeError):
@@ -74,6 +82,7 @@ class IntervalsIcuClient:
 
     def _get(self, path: str, **params: object) -> httpx.Response:
         """GET with exponential backoff on 429/5xx/network errors."""
+        time.sleep(REQUEST_PAUSE_S)
         for attempt in range(MAX_ATTEMPTS):
             last = attempt == MAX_ATTEMPTS - 1
             wait = 2**attempt
@@ -92,6 +101,11 @@ class IntervalsIcuClient:
                 log.warning("intervals.icu %s → %d, retrying in %ds", path, r.status_code, wait)
                 time.sleep(wait)
                 continue
+            if r.status_code == 429:  # noqa: PLR2004
+                raise IntervalsBusyError(
+                    "intervals.icu asked the app to slow down. What was downloaded is kept, "
+                    "and the app carries on by itself in an hour."
+                )
             if r.status_code in (401, 403):
                 raise IntervalsAuthError(
                     "intervals.icu refused the login. Check the API key and athlete ID in the app's Configuration tab."
@@ -150,12 +164,13 @@ def sync(
     *,
     date_from: str | None = None,
     date_to: str | None = None,
+    periods: list[Period] | None = None,
 ) -> SyncResult:
     """Sync new intervals.icu activities into cache_dir.
 
     Listing range defaults to (latest cached start_date - 7 days) → today, or
     `date_from` → `date_to` if given. STRAVA-sourced activities are skipped
-    (API can't serve their files).
+    (API can't serve their files). `periods` limits which dates are requested.
 
     Returns download count plus canonical activity types for newly downloaded
     activities.
@@ -170,7 +185,11 @@ def sync(
     # Until one full-history sync has finished, keep asking for everything:
     # an interrupted first sync would otherwise leave old activities missing.
     state_path = cache_dir / "sync_state.json"
-    full_listing = date_from is None and not state_path.exists()
+    # Changing which periods to import also calls for a new full listing.
+    period_key = None if periods is None else [lo.isoformat() for lo, _ in periods] + [
+        hi.isoformat() for _, hi in periods if hi < date.today()
+    ]
+    full_listing = date_from is None and _read_state(state_path).get("periods", "never") != period_key
 
     if date_from is None:
         if index and not full_listing:
@@ -182,11 +201,17 @@ def sync(
     if date_to is None:
         date_to = date.today().isoformat()
 
-    log.info("intervals.icu sync: %s → %s", date_from, date_to)
+    start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
+    ranges = [(start, end)]
+    if periods is not None:
+        ranges = [(max(lo, start), min(hi, end)) for lo, hi in periods if lo <= end and hi >= start]
+        log.info("intervals.icu sync: %d periods of time to check", len(ranges))
+    else:
+        log.info("intervals.icu sync: %s → %s", date_from, date_to)
     n_new = 0
     new_types: set[str] = set()
     with IntervalsIcuClient(athlete_id, api_key) as client:
-        listing = _list_range(client, date.fromisoformat(date_from), date.fromisoformat(date_to))
+        listing = [a for lo, hi in ranges for a in _list_range(client, lo, hi)]
         log.info("intervals.icu returned %d activities in range", len(listing))
         n_strava = sum(1 for a in listing if a.get("source") == "STRAVA")
         if n_strava:
@@ -222,9 +247,16 @@ def sync(
             _write_index(cache_dir, index)
 
     if full_listing:
-        state_path.write_text(json.dumps({"history_complete": True, "strava_only": n_strava}))
+        state_path.write_text(json.dumps({"periods": period_key, "strava_only": n_strava}))
     log.info("intervals.icu: downloaded %d new activities", n_new)
     return SyncResult(n_new, frozenset(new_types))
+
+
+def _read_state(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 def _list_range(client: IntervalsIcuClient, start: date, end: date) -> list[dict]:
@@ -253,7 +285,9 @@ def _list_range(client: IntervalsIcuClient, start: date, end: date) -> list[dict
     return list(found.values())
 
 
-def load(cache_dir: Path, excluded_ids: list[str] | None = None) -> pd.DataFrame:
+def load(
+    cache_dir: Path, excluded_ids: list[str] | None = None, periods: list[Period] | None = None
+) -> pd.DataFrame:
     """Read the local intervals.icu cache into the canonical DataFrame.
 
     Returns an empty (well-typed) DataFrame if the cache doesn't exist yet.
@@ -266,6 +300,7 @@ def load(cache_dir: Path, excluded_ids: list[str] | None = None) -> pd.DataFrame
     # STRAVA-sourced rows should not be in the index (sync skips them) but
     # filter defensively in case an older cache contains them.
     index = [e for e in index if e.get("source") != "STRAVA" and not e.get("no_file")]
+    index = [e for e in index if in_periods(date.fromisoformat(e["start_date_local"][:10]), periods)]
     if excluded_ids:
         excl = set(excluded_ids)
         before = len(index)

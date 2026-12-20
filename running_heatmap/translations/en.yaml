@@ -5,6 +5,12 @@ configuration:
   intervals_icu_athlete_id:
     name: intervals.icu athlete ID
     description: Shown next to the API key, for example i12345.
+  import_months:
+    name: Past months to import
+    description: Only these months are requested. Separate with commas, and use two dots for a range, for example 2016-07..2016-12, 2018-04.
+  import_from:
+    name: Import everything from
+    description: From this month on, all activities are imported, for example 2026-05. Leave this and the past months empty to import everything.
   update_every_hours:
     name: Update every (hours)
     description: How often to look for new activities. 0 means only when the app starts or you press Update now.

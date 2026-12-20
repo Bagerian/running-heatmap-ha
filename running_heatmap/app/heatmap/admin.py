@@ -27,6 +27,7 @@ import pandas as pd
 
 from heatmap.localization import ACTIVITY_TYPE_ALIASES
 from heatmap.localization import normalize
+from heatmap.periods import in_periods
 from heatmap.sources import intervals_icu
 from heatmap.tracks import track_cache_file
 
@@ -135,6 +136,8 @@ def list_activities(config: Config) -> list[dict]:
 
     rows = _strava_rows(config.resolved_activities_dir())
     rows += _intervals_rows(config.resolved_intervals_icu_cache_dir())
+    periods = config.import_periods()
+    rows = [r for r in rows if r["date"] and in_periods(date.fromisoformat(r["date"][:10]), periods)]
     for r in rows:
         r["excluded"] = (
             r["id"] in excl_s if r["source"] == "strava" else r["id"] in excl_i
