@@ -47,7 +47,7 @@ ACTIVITY_TYPE_ALIASES: dict[str, str] = {
     "Gewichtstraining": "Weight Training",
     "Yoga": "Yoga",
     "Training": "Workout",
-    # intervals.icu (no spaces) → canonical
+    # Names without spaces
     "TrailRun": "Trail Run",
     "VirtualRide": "Virtual Ride",
     "VirtualRun": "Run",

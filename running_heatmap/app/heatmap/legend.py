@@ -7,11 +7,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from heatmap.colormaps import CMAP_COUNT
-from heatmap.colormaps import CMAP_ELEV
-from heatmap.colormaps import CMAP_HR
 from heatmap.colormaps import CMAP_RECENCY
-from heatmap.colormaps import CMAP_SPEED
-from heatmap.format import pace_min_per_km
 
 _EPOCH = date(1970, 1, 1)
 
@@ -43,18 +39,12 @@ def _row(row_id: str, title: str, grad_css: str, label_lo: str, label_hi: str, v
 
 
 def build_legend_html(  # noqa: PLR0913
-    speed_range: tuple[float, float],
-    hr_range: tuple[float, float],
-    grad_range: tuple[float, float],
     count_max: float,
     date_range_days: tuple[float, float],
     recent_count_3mo_max: float,
     recent_count_max: float,
     recent_count_36mo_max: float,
 ) -> str:
-    s_lo, s_hi = speed_range
-    hr_lo, hr_hi = hr_range
-    g_lo, g_hi = grad_range
     d_lo, d_hi = date_range_days
     count_max_int = int(count_max)
     recent_count_3mo_max_int = max(1, int(recent_count_3mo_max))
@@ -64,8 +54,6 @@ def build_legend_html(  # noqa: PLR0913
     date_hi_str = (_EPOCH + timedelta(days=int(d_hi))).isoformat() if d_hi > 0 else "—"
 
     freq_css = _cmap_to_css(CMAP_COUNT)
-    pace_css = _cmap_to_css(CMAP_SPEED)
-    hr_css = _cmap_to_css(CMAP_HR)
     recency_css = _cmap_to_css(CMAP_RECENCY)
 
     return f"""
@@ -89,18 +77,6 @@ def build_legend_html(  # noqa: PLR0913
             visible=True,
         )
     }
-  {_row("legend-pace-avg", "Pace", pace_css, pace_min_per_km(s_lo), pace_min_per_km(s_hi))}
-  {_row("legend-heart-rate-avg", "Heart rate", hr_css, f"{hr_lo:.0f} bpm", f"{hr_hi:.0f} bpm")}
-  {
-        _row(
-            "legend-gradient",
-            "Steepness",
-            "linear-gradient(to right, rgba(20,140,60,0), rgba(20,140,60,1))",
-            f"{g_lo * 100:.1f}%",
-            f"{g_hi * 100:.1f}% grade",
-        )
-    }
-  {_row("legend-elev-change", "Uphill / downhill", _cmap_to_css(CMAP_ELEV), "downhill", "uphill")}
   {_row("legend-recency", "Recency (most recent visit)", recency_css, date_lo_str, date_hi_str)}
   {_row("legend-freshness-3mo", "Freshness (visits, last 3 mo; 14d boosted)", freq_css, "1", f"{recent_count_3mo_max_int} (log)")}
   {_row("legend-freshness", "Freshness (visits, last 12 mo)", freq_css, "1", f"{recent_count_max_int} (log)")}

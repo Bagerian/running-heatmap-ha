@@ -15,14 +15,13 @@ import pandas as pd
 from tqdm import tqdm
 
 from heatmap.parsers import parse_track
-from heatmap.periods import in_periods
 from heatmap.sources import CANONICAL_COLS
 from heatmap.sources.strava_csv import read_activities
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from heatmap.periods import Period
+    from heatmap.config import Config
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +61,7 @@ def _resolve_starts(df: pd.DataFrame, strava_dir: Path) -> pd.DataFrame:
 
 
 def _empty() -> pd.DataFrame:
-    """Empty canonical frame with typed columns so concat with intervals.icu
+    """Empty canonical frame with typed columns so concat with Garmin
     data preserves dtypes.
     """
     return pd.DataFrame(
@@ -83,9 +82,22 @@ def _empty() -> pd.DataFrame:
     )
 
 
-def load(
-    strava_dir: Path, excluded_ids: list[str] | None = None, periods: list[Period] | None = None
-) -> pd.DataFrame:
+def start_times(config: Config) -> pd.Series | None:
+    """Start times in the export, to spot the same activity from Garmin.
+
+    None when there is no readable export.
+    """
+    strava_dir = config.resolved_activities_dir()
+    if not (strava_dir / "activities.csv").exists():
+        return None
+    try:
+        return read_activities(strava_dir)["Activity Date"]
+    except Exception as err:  # noqa: BLE001
+        log.warning("Strava export not readable: %s", err)
+        return None
+
+
+def load(strava_dir: Path, excluded_ids: list[str] | None = None) -> pd.DataFrame:
     """Load all Strava activities with a track file into the canonical schema.
 
     `excluded_ids` drops the matching activities (by Strava Activity ID, as a
@@ -93,16 +105,13 @@ def load(
     broken in Strava but corrected on another source.
 
     Returns an empty (but correctly-typed) frame when `activities.csv` is
-    absent — supports intervals.icu-only setups with no Strava export at all.
+    absent — supports Garmin-only setups with no Strava export at all.
     """
     csv_path = strava_dir / "activities.csv"
     if not csv_path.exists():
-        log.info("No Strava export at %s — skipping (intervals.icu-only mode)", strava_dir)
+        log.info("No Strava export at %s — skipping (Garmin only)", strava_dir)
         return _empty()
     raw = read_activities(strava_dir)
-    n_all = len(raw)
-    raw = raw[[in_periods(d.date(), periods) for d in raw["Activity Date"]]].copy()
-    log.info("Strava export: %d activities with a file, %d in the chosen months", n_all, len(raw))
     if raw.empty:
         return _empty()
     if excluded_ids:

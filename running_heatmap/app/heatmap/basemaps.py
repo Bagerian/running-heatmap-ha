@@ -48,15 +48,6 @@ _BASEMAPS: list[Basemap] = [
         url_match="alidade_smooth_dark",
     ),
     Basemap(
-        key="dark",
-        label="Dark (DarkMatter)",
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-        attribution="© OpenStreetMap contributors © CARTO",
-        max_zoom=19,
-        env_var=None,
-        url_match="basemaps.cartocdn.com/dark_all",
-    ),
-    Basemap(
         key="esri_topo",
         label="Esri World Topo",
         url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",

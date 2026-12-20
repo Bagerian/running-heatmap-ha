@@ -23,6 +23,8 @@ log = logging.getLogger(__name__)
 
 OPTIONS_PATH = DATA_ROOT / "options.json"
 SHARE_DIR = Path(os.environ.get("HEATMAP_SHARE_DIR") or "/share/running-heatmap")
+# An easy typo, and the folder name of an older app.
+SHARE_DIR_ALT = SHARE_DIR.with_name(SHARE_DIR.name.replace("-", "_"))
 STRAVA_DIR = DATA_ROOT / "strava_export"
 
 _TRACK_SUFFIXES = (".fit", ".fit.gz", ".gpx", ".gpx.gz", ".tcx", ".tcx.gz")
@@ -38,12 +40,10 @@ def load_options() -> dict:
 
 
 def apply_environment(options: dict) -> None:
-    """Expose secrets the way the upstream code expects them."""
-    key = (options.get("intervals_icu_api_key") or "").strip()
+    """Hand the keys to the code that uses them."""
+    key = (options.get("garmin_api_key") or "").strip()
     if key:
-        os.environ["INTERVALS_ICU_API_KEY"] = key
-        # "0" means "the athlete this API key belongs to".
-        os.environ["INTERVALS_ICU_ATHLETE_ID"] = (options.get("intervals_icu_athlete_id") or "").strip() or "0"
+        os.environ["GARMIN_API_KEY"] = key
     stadia = (options.get("stadia_api_key") or "").strip()
     if stadia:
         os.environ["STADIA_API_KEY"] = stadia
@@ -74,8 +74,6 @@ def build_config(options: dict) -> Config:
     return Config(
         activities_dir=str(STRAVA_DIR),
         activity_type_profiles=profiles,
-        import_months=options.get("import_months") or "",
-        import_from=options.get("import_from") or "",
         max_zoom=int(options.get("max_detail") or 15),
     )
 
@@ -83,10 +81,13 @@ def build_config(options: dict) -> Config:
 def _newest_export() -> tuple[Path, str] | None:
     """Newest ZIP or unpacked export in the share folder, with a stamp that
     changes when the file does."""
-    if not SHARE_DIR.is_dir():
-        return None
     # Some browsers unpack downloads by themselves, so folders count as well.
-    found = [*SHARE_DIR.glob("*.zip"), *SHARE_DIR.glob("activities.csv"), *SHARE_DIR.glob("*/activities.csv")]
+    found = [
+        path
+        for folder in dict.fromkeys((SHARE_DIR, SHARE_DIR_ALT))
+        for pattern in ("*.zip", "*/*.zip", "activities.csv", "*/activities.csv")
+        for path in folder.glob(pattern)
+    ]
     if not found:
         return None
     src = max(found, key=lambda p: p.stat().st_mtime)
@@ -135,7 +136,7 @@ def import_strava_export() -> None:
         log.exception("Could not read the Strava export")
         _set_note(f"The Strava export {src.name} could not be read: {err}")
         return
-    _set_note(f"Strava export {src.name}: {n} activities with a file found. The ones in your chosen months are below.")
+    _set_note(f"Strava export {src.name}: {n} activities found.")
 
 
 def _unzip(src: Path, dest: Path) -> str | None:
@@ -168,3 +169,8 @@ def _copy_folder(src: Path, dest: Path) -> str | None:
         if path.is_file() and path.name.lower().endswith(_TRACK_SUFFIXES):
             shutil.copyfile(path, dest / "activities" / path.name)
     return None
+
+
+def remove_old_data() -> None:
+    """Delete downloads left by versions that used intervals.icu."""
+    shutil.rmtree(DATA_ROOT / "cache" / "intervals_icu", ignore_errors=True)

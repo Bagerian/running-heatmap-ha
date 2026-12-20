@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import gzip
+import io
 import json
 import tempfile
 import unittest
@@ -17,143 +17,122 @@ import ha_options
 from heatmap import layer_panel
 from heatmap.admin import list_activities
 from heatmap.config import Config
-from heatmap.periods import parse_periods
-from heatmap.sources import intervals_icu
+from heatmap.sources import garmin
 from heatmap.sources.strava_csv import parse_date
 from heatmap.sources.strava_csv import read_activities
 from heatmap.tiles import build_pyramid
 from heatmap.tiles import fit_zoom_to_memory
 from heatmap.tracks import Track
 
-API_LIMIT = 40
 FIT = b"\x0e\x10\x00\x00\x00\x00\x00\x00.FIT" + b"\x00" * 8
 
 
-def _fake_client(activities: list[dict], no_file: set[str] = frozenset(), crash_on: str | None = None, gpx: set[str] = frozenset()) -> type:
-    class FakeClient:
-        def __init__(self, athlete_id: str, api_key: str) -> None:
-            pass
-
-        def __enter__(self) -> FakeClient:
-            return self
-
-        def __exit__(self, *exc: object) -> None:
-            pass
-
-        def list_activities(self, oldest: str, newest: str) -> list[dict]:
-            hits = [a for a in activities if oldest <= a["start_date_local"][:10] <= newest]
-            return sorted(hits, key=lambda a: a["start_date_local"], reverse=True)[:API_LIMIT]
-
-        def download_fit(self, activity_id: str) -> bytes:
-            if activity_id == crash_on:
-                raise httpx.ConnectError("network down")
-            if activity_id in no_file:
-                req = httpx.Request("GET", "https://intervals.icu")
-                raise httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
-            return FIT
-
-        def download_original(self, activity_id: str) -> bytes:
-            if activity_id in gpx:
-                return gzip.compress(b"<?xml version='1.0'?><gpx></gpx>")
-            return self.download_fit(activity_id)
-
-    return FakeClient
+def _garmin_zip() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("123_ACTIVITY.fit", FIT)
+    return buf.getvalue()
 
 
-def _activities(n: int) -> list[dict]:
-    today = date.today()
-    return [
-        {"id": f"i{i}", "type": "Run", "source": "GARMIN", "start_date_local": f"{today - timedelta(days=i)}T07:00:00"}
-        for i in range(n)
-    ]
+class FakeGarmin:
+    """Answers like Garmin's Personal API, including pages of 20."""
+
+    def __init__(self, days_ago: list[int], no_file: set[int] = frozenset(), status: int = 200) -> None:
+        self.days_ago, self.no_file, self.status = days_ago, no_file, status
+        self.downloads: list[str] = []
+        self.since: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == garmin.TOKEN_PATH:
+            assert request.method == "POST"
+            if request.headers["Authorization"] != "ApiKey key":
+                return httpx.Response(401)
+            return httpx.Response(200, text="token")
+        assert request.headers["Authorization"] == "Bearer token"
+        if self.status != 200:  # noqa: PLR2004
+            return httpx.Response(self.status)
+        if path == garmin.SEARCH_PATH:
+            q = request.url.params
+            self.since.append(q["startDate"])
+            items = [self._item(d) for d in self.days_ago if self._day(d).isoformat() >= q["startDate"]]
+            return httpx.Response(200, json=items[int(q["start"]) :][: int(q["limit"])])
+        number = int(path.rsplit("/", 1)[1])
+        self.downloads.append(str(number))
+        return httpx.Response(404) if number in self.no_file else httpx.Response(200, content=_garmin_zip())
+
+    @staticmethod
+    def _day(ago: int) -> date:
+        return date.today() - timedelta(days=ago)
+
+    def _item(self, ago: int) -> dict:
+        return {
+            "activityId": 1000 + ago,
+            "activityName": "Run",
+            "activityType": {"typeKey": "trail_running" if ago == 1 else "running"},
+            "startTimeLocal": f"{self._day(ago)} 08:00:00",
+            "startTimeGMT": f"{self._day(ago)} 07:00:00",
+            "distance": 5000.0,
+            "duration": 1800.0,
+        }
 
 
-class SyncTests(unittest.TestCase):
+class GarminTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
+        for name in ("REQUEST_PAUSE_S",):
+            p = patch.object(garmin, name, 0)
+            p.start()
+            self.addCleanup(p.stop)
 
-    def _sync(self, client: type, periods: list | None = None) -> intervals_icu.SyncResult:
-        with patch.object(intervals_icu, "IntervalsIcuClient", client):
-            return intervals_icu.sync(self.dir, athlete_id="0", api_key="k", periods=periods)
+    def _sync(self, server: FakeGarmin, strava: pd.Series | None = None, key: str = "key") -> int:
+        real = httpx.Client
+        with (
+            patch.object(garmin.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(server), **kw)),
+            patch.object(garmin.time, "sleep"),
+        ):
+            return garmin.sync(self.dir, key, strava)
 
-    def test_truncated_listings_lose_nothing(self) -> None:
-        self.assertEqual(self._sync(_fake_client(_activities(1500))).downloaded, 1500)
+    def test_downloads_every_page_once(self) -> None:
+        server = FakeGarmin(list(range(25)))
+        self.assertEqual(self._sync(server), 25)
+        self.assertEqual(self._sync(server), 0)
+        self.assertEqual(len(server.downloads), 25)
+        types = {e["id"]: e["type"] for e in garmin.read_index(self.dir)}
+        self.assertEqual((types["1000"], types["1001"]), ("Run", "Trail Run"))
 
-    def test_activity_without_file_does_not_stop_sync(self) -> None:
-        acts = _activities(5)
-        self.assertEqual(self._sync(_fake_client(acts, no_file={"i2"})).downloaded, 4)
-        self.assertEqual(self._sync(_fake_client(acts, no_file={"i2"})).downloaded, 0)
+    def test_continues_after_strava_without_duplicates(self) -> None:
+        strava = pd.Series([pd.Timestamp(date.today() - timedelta(days=d)) + pd.Timedelta(hours=7) for d in (100, 50)])
+        server = FakeGarmin([100, 70, 50, 10, 2])
+        self.assertEqual(self._sync(server, strava), 2)
+        self.assertEqual(server.since[0], (date.today() - timedelta(days=57)).isoformat())
+        self.assertEqual(sorted(server.downloads), ["1002", "1010"])
 
-    def test_interrupted_first_sync_resumes_with_full_history(self) -> None:
-        acts = _activities(800)
-        with self.assertRaises(httpx.ConnectError):
-            self._sync(_fake_client(acts, crash_on="i400"))
-        self._sync(_fake_client(acts))
-        self.assertEqual(len(json.loads((self.dir / "index.json").read_text())), 800)
+    def test_activity_without_file_is_skipped(self) -> None:
+        server = FakeGarmin([1, 2, 3], no_file={1002})
+        self.assertEqual(self._sync(server), 2)
+        self.assertEqual(self._sync(server), 0)
 
+    def test_clear_errors(self) -> None:
+        with self.assertRaises(garmin.GarminAuthError):
+            self._sync(FakeGarmin([1]), key="wrong")
+        with self.assertRaises(garmin.GarminBusyError):
+            self._sync(FakeGarmin([1], status=429))
 
-    def test_only_chosen_periods_are_requested(self) -> None:
-        asked: list[tuple[str, str]] = []
-        client = _fake_client(_activities(400))
-        listing = client.list_activities
-        client.list_activities = lambda s, lo, hi: asked.append((lo, hi)) or listing(s, lo, hi)
-        today = date.today()
-        periods = [(today - timedelta(days=300), today - timedelta(days=280)), (today - timedelta(days=10), today)]
-
-        self.assertEqual(self._sync(client, periods).downloaded, 21 + 11)
-        days = {lo + timedelta(days=i) for lo, hi in periods for i in range((hi - lo).days + 1)}
-        for lo, hi in asked:
-            self.assertTrue({date.fromisoformat(lo), date.fromisoformat(hi)} <= days)
-
-        asked.clear()
-        self.assertEqual(self._sync(client, periods).downloaded, 0)
-        self.assertLessEqual(len(asked), 2)  # daily check: recent days only
-        self.assertGreaterEqual(min(asked)[0], (today - timedelta(days=10)).isoformat())
-
-        wider = [(today - timedelta(days=200), today - timedelta(days=190)), *periods]
-        self.assertEqual(self._sync(client, sorted(wider)).downloaded, 11)
-
-    def test_original_file_is_used_when_there_is_no_fit(self) -> None:
-        client = _fake_client(_activities(3), no_file={"i1"}, gpx={"i1"})
-        self.assertEqual(self._sync(client).downloaded, 3)
-        self.assertTrue((self.dir / "activities" / "i1.gpx").exists())
-
-    def test_update_now_finds_activities_added_later(self) -> None:
-        acts = _activities(60)
-        self._sync(_fake_client([a for a in acts if a["id"] != "i50"]))
-        self.assertEqual(self._sync(_fake_client(acts)).downloaded, 0)
-        with patch.dict("os.environ", {"HEATMAP_FULL_SYNC": "1"}):
-            self.assertEqual(self._sync(_fake_client(acts)).downloaded, 1)
-
-    def test_every_missing_activity_gets_a_reason(self) -> None:
-        acts = _activities(5)
-        acts[1]["source"] = "STRAVA"
-        acts[3]["type"] = "Ride"
-        self._sync(_fake_client(acts, no_file={"i2"}))
-        (self.dir / "_gps_cache.json").write_text(
-            json.dumps({"icu-i0": [49.0, 8.0, 5000], "icu-i3": [49.0, 8.0, 5000], "icu-i4": [None, None, None]})
+    def test_activities_page_lists_shared_activity_once(self) -> None:
+        self._sync(FakeGarmin([1, 2], no_file={1002}))
+        (self.dir / "_gps_cache.json").write_text(json.dumps({"garmin-1001": [49.0, 8.0, 5000]}))
+        config = Config(
+            garmin_cache_dir=str(self.dir),
+            activities_dir=str(self.dir / "none"),
+            activity_type_profiles={"all": ["Run", "Trail Run"]},
         )
-        config = Config(intervals_icu_cache_dir=str(self.dir), activities_dir=str(self.dir / "none"))
-        reasons = {r["id"]: r["reason"] for r in list_activities(config)}
-        self.assertEqual(reasons["i0"], "")
-        self.assertEqual(reasons["i1"], "Blocked by Strava")
-        self.assertEqual(reasons["i2"], "No file")
-        self.assertIn("Ride", reasons["i3"])
-        self.assertEqual(reasons["i4"], "No GPS (indoor)")
-
-    def test_month_settings(self) -> None:
-        periods = parse_periods("2013-06..2013-08, 2013-09, 2016-02", "2026-05", today=date(2026, 12, 20))
-        self.assertEqual(
-            periods,
-            [
-                (date(2013, 6, 1), date(2013, 9, 30)),
-                (date(2016, 2, 1), date(2016, 2, 29)),
-                (date(2026, 5, 1), date(2026, 12, 20)),
-            ],
-        )
-        self.assertIsNone(parse_periods("", ""))
+        self.assertEqual({r["id"]: r["reason"] for r in list_activities(config)}, {"1001": "", "1002": "No file"})
+        both = pd.Series([pd.Timestamp(date.today() - timedelta(days=1)) + pd.Timedelta(hours=7)])
+        with patch("heatmap.admin.strava_export.start_times", return_value=both):
+            self.assertEqual([r["id"] for r in list_activities(config)], ["1002"])
 
 
 class MemoryTests(unittest.TestCase):
@@ -235,6 +214,7 @@ class OptionsTests(unittest.TestCase):
             dest.parent.mkdir()
             with (
                 patch.object(ha_options, "SHARE_DIR", root),
+                patch.object(ha_options, "SHARE_DIR_ALT", root),
                 patch.object(ha_options, "DATA_ROOT", root / "data"),
                 patch.object(ha_options, "STRAVA_DIR", dest),
             ):

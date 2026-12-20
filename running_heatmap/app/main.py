@@ -8,7 +8,7 @@ import httpx
 import ha_options
 from heatmap import configure_logging
 from heatmap import run
-from heatmap.sources.intervals_icu import IntervalsBusyError
+from heatmap.sources.garmin import GarminBusyError
 
 RETRY_SOON = 75  # exit code: temporary problem, the server retries in an hour
 
@@ -27,4 +27,4 @@ if __name__ == "__main__":
         logging.getLogger("main").exception("Update failed")
         # The server shows this last line on the status page.
         print(f"ERROR: {err}", file=sys.stderr, flush=True)
-        sys.exit(RETRY_SOON if isinstance(err, (IntervalsBusyError, httpx.TransportError)) else 1)
+        sys.exit(RETRY_SOON if isinstance(err, (GarminBusyError, httpx.TransportError)) else 1)

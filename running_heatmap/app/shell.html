@@ -63,7 +63,7 @@ function draw() {
 
   if (!s.has_map) {
     const [title, text] = !s.configured
-      ? ["Add your activities", "Open this app's Configuration tab in Home Assistant, enter your intervals.icu API key, save, and restart the app. You can also use a Strava export. The Documentation tab explains both."]
+      ? ["Add your activities", "For past activities, copy your Strava export ZIP into the share/running-heatmap folder and press Update now. For new ones, enter a Garmin API key in this app's Configuration tab and restart it. The Documentation tab explains both."]
       : s.running
       ? ["Making your map", "The first one can take from a few minutes to over an hour, depending on how many activities you have. You can leave this page. It carries on in the background."]
       : ["No map yet", "Press Update now to try again."];

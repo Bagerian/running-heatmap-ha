@@ -1,6 +1,6 @@
 # Running Heatmap for Home Assistant
 
-Puts [akanz1/running-heatmap](https://github.com/akanz1/running-heatmap) in your Home Assistant sidebar: an interactive map of your runs, hikes and rides from intervals.icu or a Strava export.
+Puts [akanz1/running-heatmap](https://github.com/akanz1/running-heatmap) in your Home Assistant sidebar: an interactive map of your runs, hikes and rides from Garmin Connect and a Strava export.
 
 Needs Home Assistant OS on a 64-bit device (Raspberry Pi 4 or newer, Home Assistant Green or Yellow, or a PC).
 

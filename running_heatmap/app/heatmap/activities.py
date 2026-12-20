@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from heatmap.constants import EARTH_RADIUS_KM
-from heatmap.sources import intervals_icu
+from heatmap.sources import garmin
 from heatmap.sources import strava_export
 
 if TYPE_CHECKING:
@@ -42,9 +42,9 @@ def _dedup_key(day: pd.Timestamp, lat: float, lon: float, dist_bucket: int) -> s
     return f"{day.date()}_{round(lat, 3)}_{round(lon, 3)}_{dist_bucket}"
 
 
-# Strava's "Activity Type" is sometimes less specific than intervals.icu's —
+# Strava's "Activity Type" is sometimes less specific than Garmin's —
 # e.g. trail runs get tagged as plain "Run" in Strava but "TrailRun" on
-# intervals. When dedup matches, we promote Strava's type to the intervals
+# Garmin. When dedup matches, we promote Strava's type to the Garmin
 # value if it falls in this set.
 _TYPE_PROMOTIONS: dict[tuple[str, str], str] = {
     ("Run", "Trail Run"): "Trail Run",
@@ -53,32 +53,32 @@ _TYPE_PROMOTIONS: dict[tuple[str, str], str] = {
 }
 
 
-def _merge(df_strava: pd.DataFrame, df_icu: pd.DataFrame) -> pd.DataFrame:
-    """Concat strava + intervals. Drop intervals rows whose activity is
+def _merge(df_strava: pd.DataFrame, df_garmin: pd.DataFrame) -> pd.DataFrame:
+    """Concat strava + Garmin. Drop Garmin rows whose activity is
     already in strava_export.
 
     Match key: (day, start_lat, start_lon, distance_bucket).
     - coords rounded to 3 dp (~100 m grid)
     - distance bucketed to 100 m, with ±1 bucket tolerance for boundary
       cases where two platforms report distances straddling a bucket edge
-    - ±1 day tolerance — Strava's date is UTC, intervals' is local with
+    - ±1 day tolerance — Strava's date is UTC, Garmin' is local with
       unknown TZ, so runs near midnight UTC fall on different days
 
     Within-source duplicates are preserved (running the same route every
     day in Strava is 365 distinct activities, not one).
 
-    Type promotion: when a Strava row matches an intervals row, and the
-    intervals type is more specific (per `_TYPE_PROMOTIONS`), the Strava
+    Type promotion: when a Strava row matches an Garmin row, and the
+    Garmin type is more specific (per `_TYPE_PROMOTIONS`), the Strava
     row's type is updated. This catches the common case where Strava
     silently classifies trail runs as plain Run.
     """
-    if df_icu.empty:
+    if df_garmin.empty:
         return df_strava.reset_index(drop=True)
 
     df_strava = df_strava.reset_index(drop=True).copy()
 
     # Build dedup-key → strava row index, so we can both drop matching
-    # intervals rows AND propagate intervals types back onto strava rows.
+    # Garmin rows AND propagate Garmin types back onto strava rows.
     strava_key_to_idx: dict[str, int] = {}
     for i, r in enumerate(df_strava.itertuples(index=False)):
         if pd.isna(r.start_lat) or pd.isna(r.distance_m):
@@ -92,7 +92,7 @@ def _merge(df_strava: pd.DataFrame, df_icu: pd.DataFrame) -> pd.DataFrame:
 
     keep_mask: list[bool] = []
     promotions = 0
-    for r in df_icu.itertuples(index=False):
+    for r in df_garmin.itertuples(index=False):
         if pd.isna(r.start_lat) or pd.isna(r.distance_m):
             keep_mask.append(True)
             continue
@@ -108,7 +108,7 @@ def _merge(df_strava: pd.DataFrame, df_icu: pd.DataFrame) -> pd.DataFrame:
             keep_mask.append(True)
             continue
 
-        # Promote the strava row's type if intervals has a finer label.
+        # Promote the strava row's type if Garmin has a finer label.
         cur = df_strava.at[matched_idx, "type"]
         promoted = _TYPE_PROMOTIONS.get((cur, r.type))
         if promoted and promoted != cur:
@@ -118,10 +118,10 @@ def _merge(df_strava: pd.DataFrame, df_icu: pd.DataFrame) -> pd.DataFrame:
 
     n_drop = sum(1 for k in keep_mask if not k)
     if n_drop:
-        log.info("Dedup: dropped %d intervals.icu duplicates (already in strava_export)", n_drop)
+        log.info("Dedup: dropped %d Garmin duplicates (already in strava_export)", n_drop)
     if promotions:
-        log.info("Type promotion: %d strava rows updated from intervals.icu type", promotions)
-    return pd.concat([df_strava, df_icu[keep_mask]], ignore_index=True)
+        log.info("Type promotion: %d strava rows updated from Garmin type", promotions)
+    return pd.concat([df_strava, df_garmin[keep_mask]], ignore_index=True)
 
 
 def _filter_by_type_and_date(
@@ -179,17 +179,16 @@ def load_all(config: Config) -> tuple[pd.DataFrame, float | None, float | None]:
     strava_dir = config.resolved_activities_dir()
     log.info("Source: strava_export at %s", strava_dir)
     try:
-        df_strava = strava_export.load(strava_dir, excluded_ids=config.all_excluded_strava_ids(), periods=config.import_periods())
+        df_strava = strava_export.load(strava_dir, excluded_ids=config.all_excluded_strava_ids())
     except Exception:
         log.exception("Could not read the Strava export. Continuing without it")
         df_strava = strava_export._empty()
 
-    icu_dir = config.resolved_intervals_icu_cache_dir()
-    df_icu = intervals_icu.load(icu_dir, excluded_ids=config.all_excluded_intervals_ids(), periods=config.import_periods())
-    if not df_icu.empty:
-        log.info("Source: intervals.icu cache at %s", icu_dir)
+    df_garmin = garmin.load(
+        config.resolved_garmin_cache_dir(), config.all_excluded_garmin_ids(), strava_export.start_times(config)
+    )
 
-    df = _merge(df_strava, df_icu)
+    df = _merge(df_strava, df_garmin)
     df = df[df["start_lat"].notna() & (df["gps_spread_m"] >= config.gps_spread_min_m)].copy()
     log.info("After removing no-GPS / indoor: %d", len(df))
 

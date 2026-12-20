@@ -37,15 +37,10 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 from scipy.ndimage import maximum_filter
-from scipy.ndimage import uniform_filter1d
 from tqdm import tqdm
 
 from heatmap.colormaps import CMAP_COUNT
-from heatmap.colormaps import CMAP_ELEV
-from heatmap.colormaps import CMAP_HR
 from heatmap.colormaps import CMAP_RECENCY
-from heatmap.colormaps import CMAP_SPEED
-from heatmap.format import pace_min_per_km
 
 if TYPE_CHECKING:
     import matplotlib.colors as mcolors
@@ -56,7 +51,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 TILE_SIZE = 256
-MIN_SEGMENT_DIST_M = 0.5
 PRESENCE_PCT = 10
 RECENCY_WINDOW_DAYS_3MO = 90
 RECENCY_WINDOW_DAYS_2W = 14
@@ -67,14 +61,6 @@ RECENCY_WINDOW_DAYS_36MO = 365 * 3
 # max semantics and is handled separately.
 _CHANNELS = (
     "count",
-    "speed_sum",
-    "speed_n",
-    "hr_sum",
-    "hr_n",
-    "grad_sum",
-    "grad_n",
-    "elev_sum",
-    "elev_n",
     "recent_count_3mo",
     "recent_count",
     "recent_count_36mo",
@@ -132,14 +118,6 @@ class SparseTile:
     """
 
     count: np.ndarray
-    speed_sum: np.ndarray
-    speed_n: np.ndarray
-    hr_sum: np.ndarray
-    hr_n: np.ndarray
-    grad_sum: np.ndarray
-    grad_n: np.ndarray
-    elev_sum: np.ndarray
-    elev_n: np.ndarray
     recent_count_3mo: np.ndarray
     recent_count: np.ndarray
     recent_count_36mo: np.ndarray
@@ -152,14 +130,6 @@ class SparseTile:
 
         return cls(
             count=_z(),
-            speed_sum=_z(),
-            speed_n=_z(),
-            hr_sum=_z(),
-            hr_n=_z(),
-            grad_sum=_z(),
-            grad_n=_z(),
-            elev_sum=_z(),
-            elev_n=_z(),
             recent_count_3mo=_z(),
             recent_count=_z(),
             recent_count_36mo=_z(),
@@ -173,34 +143,6 @@ SparseTiles = dict[tuple[int, int], SparseTile]
 # --------------------------------------------------------------------------- #
 # Painting (z=max)
 # --------------------------------------------------------------------------- #
-
-
-def _segment_metrics(
-    p0: list,
-    p1: list,
-    seg_dist_m: float,
-) -> tuple[float | None, float | None, float | None, float | None]:
-    """Return (speed, hr, abs_gradient, signed_elev_change) for a segment."""
-    s0, s1 = p0[2], p1[2]
-    h0, h1 = p0[3], p1[3]
-    a0, a1 = p0[4], p1[4]
-
-    seg_speed = (s0 + s1) / 2 if s0 is not None and s1 is not None else (s0 if s0 is not None else s1)
-    seg_hr = (h0 + h1) / 2 if h0 is not None and h1 is not None else (h0 if h0 is not None else h1)
-
-    if a0 is None or a1 is None or seg_dist_m < MIN_SEGMENT_DIST_M:
-        return seg_speed, seg_hr, None, None
-
-    return seg_speed, seg_hr, abs(a1 - a0) / seg_dist_m, a1 - a0
-
-
-def _haversine_m(lat1: np.ndarray, lon1: np.ndarray, lat2: np.ndarray, lon2: np.ndarray) -> np.ndarray:
-    earth_r_m = 6371000.0
-    lat1_r, lat2_r = np.radians(lat1), np.radians(lat2)
-    dlat = np.radians(lat2 - lat1)
-    dlon = np.radians(lon2 - lon1)
-    a = np.sin(dlat / 2) ** 2 + np.cos(lat1_r) * np.cos(lat2_r) * np.sin(dlon / 2) ** 2
-    return earth_r_m * 2 * np.arcsin(np.sqrt(a))
 
 
 def _paint_point(  # noqa: PLR0913
@@ -235,10 +177,6 @@ def _paint_segment_sparse(  # noqa: PLR0913
     y1: float,
     x2: float,
     y2: float,
-    speed: float | None,
-    hr: float | None,
-    grad: float | None,
-    elev: float | None,
     date_days: int,
     in_recent_3: bool,
     in_recent_12: bool,
@@ -257,18 +195,6 @@ def _paint_segment_sparse(  # noqa: PLR0913
         if tile is None:
             tile = SparseTile.empty()
             tiles[key] = tile
-        if speed is not None:
-            tile.speed_sum[ly, lx] += speed
-            tile.speed_n[ly, lx] += 1
-        if hr is not None:
-            tile.hr_sum[ly, lx] += hr
-            tile.hr_n[ly, lx] += 1
-        if grad is not None:
-            tile.grad_sum[ly, lx] += grad
-            tile.grad_n[ly, lx] += 1
-        if elev is not None:
-            tile.elev_sum[ly, lx] += elev
-            tile.elev_n[ly, lx] += 1
         tile.date_max[ly, lx] = max(tile.date_max[ly, lx], date_days)
         if in_recent_3:
             tile.recent_count_3mo[ly, lx] += 1
@@ -278,43 +204,12 @@ def _paint_segment_sparse(  # noqa: PLR0913
             tile.recent_count_36mo[ly, lx] += 1
 
 
-def _smooth_altitudes(pts: list[list], window: int) -> list[list]:
-    """Return point copies with the altitude field replaced by a centered
-    moving average over `window` points.
-
-    GPS altitude has per-sample jitter (~0.5 m); raw a1-a0 deltas spike on
-    flats. Smoothing pre-segment removes most of that noise. Points with
-    no altitude (None) pass through; the window auto-shrinks at track ends.
-    """
-    if window <= 1 or len(pts) < window:
-        return pts
-
-    alts = np.array([(p[4] if p[4] is not None else np.nan) for p in pts], dtype=np.float32)
-    valid = ~np.isnan(alts)
-    if not valid.any():
-        return pts
-
-    filled = np.where(valid, alts, 0.0)
-    # Sum over the window AND count of valid points, then divide → NaN-safe avg.
-    sum_smooth = uniform_filter1d(filled, size=window, mode="nearest")
-    cnt_smooth = uniform_filter1d(valid.astype(np.float32), size=window, mode="nearest")
-    smoothed = np.where(cnt_smooth > 0, sum_smooth / np.maximum(cnt_smooth, 1e-6), np.nan)
-
-    out = []
-    for i, p in enumerate(pts):
-        s = smoothed[i]
-        new_alt = None if (np.isnan(s)) else float(s)
-        out.append([p[0], p[1], p[2], p[3], new_alt])
-    return out
-
-
 def paint_tracks(  # noqa: PLR0913
     tracks: list[Track],
     zoom: int,
     recent_cutoff_3mo_days: int,
     recent_cutoff_12mo_days: int,
     recent_cutoff_36mo_days: int,
-    altitude_smoothing_window: int = 1,
 ) -> SparseTiles:
     """Paint all tracks into sparse z=max tiles.
 
@@ -324,7 +219,7 @@ def paint_tracks(  # noqa: PLR0913
     tiles: SparseTiles = {}
 
     for t in tqdm(tracks, desc=f"Painting z={zoom}", unit="track"):
-        pts = _smooth_altitudes(t.points, altitude_smoothing_window)
+        pts = t.points
         if not pts:
             continue
         lats = np.array([p[0] for p in pts])
@@ -341,20 +236,14 @@ def paint_tracks(  # noqa: PLR0913
         if len(pts) < 2:  # noqa: PLR2004
             continue
 
-        # Per-segment: speed/hr/grad/elev + elev_gain + date_max + freshness.
-        seg_dists = _haversine_m(lats[:-1], lons[:-1], lats[1:], lons[1:])
+        # Per-segment: date_max + freshness, so gaps between points are filled.
         for i in range(len(pts) - 1):
-            speed, hr, grad, elev = _segment_metrics(pts[i], pts[i + 1], float(seg_dists[i]))
             _paint_segment_sparse(
                 tiles,
                 gxs[i],
                 gys[i],
                 gxs[i + 1],
                 gys[i + 1],
-                speed,
-                hr,
-                grad,
-                elev,
                 t.date_days,
                 in_recent_3,
                 in_recent_12,
@@ -437,14 +326,6 @@ def _blur_tile_channels(
 # Channel groups blurred together (one shared assembly per group).
 _SIGMA_BLUR_ATTRS = (
     "count",
-    "speed_sum",
-    "speed_n",
-    "hr_sum",
-    "hr_n",
-    "grad_sum",
-    "grad_n",
-    "elev_sum",
-    "elev_n",
     "recent_count_3mo",
     "recent_count",
     "recent_count_36mo",
@@ -522,10 +403,6 @@ def downsample_tiles(child_tiles: SparseTiles) -> SparseTiles:
 @dataclass
 class ZoomStats:
     count_max: float
-    speed_range: tuple[float, float]
-    hr_range: tuple[float, float]
-    grad_range: tuple[float, float]
-    elev_abs_hi: float
     date_range: tuple[float, float]
     recent_count_3mo_max: float
     recent_count_max: float
@@ -534,19 +411,12 @@ class ZoomStats:
 
 def _compute_zoom_stats(  # noqa: PLR0913
     tiles: SparseTiles,
-    auto_range_pct: int,
     sigma: float,
     margin: int,
-    speed_min_ms: float | None,
-    speed_max_ms: float | None,
-    hr_min_bpm: float | None,
-    hr_max_bpm: float | None,
 ) -> ZoomStats:
     """Approximate global ranges from raw (unblurred) tile data.
 
     Cheap: walks each tile once, never materialises a global array.
-    The percentile distribution of raw means closely approximates the
-    blurred one for our use case.
     """
     blurred_count_max = 0.0
     blurred_recent_count_3mo_max = 0.0
@@ -554,14 +424,7 @@ def _compute_zoom_stats(  # noqa: PLR0913
     blurred_recent_count_36mo_max = 0.0
     date_min = math.inf
     date_max_val = -math.inf
-    speed_means: list[np.ndarray] = []
-    hr_means: list[np.ndarray] = []
-    grad_means: list[np.ndarray] = []
-    elev_means: list[np.ndarray] = []
-
-    # One pass: blur each tile's count to find the true post-blur max, and
-    # collect raw per-pixel means for percentile ranges. Raw means are a
-    # close approximation to blurred means at the percentile boundaries.
+    # One pass: blur each tile to find the true post-blur maxima.
     for (tx, ty), tile in tiles.items():
         b = _blur_tile_channels(tiles, tx, ty, _STATS_BLUR_ATTRS, sigma, margin)
         blurred_count_max = max(blurred_count_max, float(b["count"].max()))
@@ -574,55 +437,14 @@ def _compute_zoom_stats(  # noqa: PLR0913
             date_min = min(date_min, float(nonzero_dates.min()))
             date_max_val = max(date_max_val, float(nonzero_dates.max()))
 
-        if (tile.speed_n > 0).any():
-            mask = tile.speed_n > 0
-            speed_means.append((tile.speed_sum[mask] / tile.speed_n[mask]).astype(np.float32))
-        if (tile.hr_n > 0).any():
-            mask = tile.hr_n > 0
-            hr_means.append((tile.hr_sum[mask] / tile.hr_n[mask]).astype(np.float32))
-        if (tile.grad_n > 0).any():
-            mask = tile.grad_n > 0
-            grad_means.append((tile.grad_sum[mask] / tile.grad_n[mask]).astype(np.float32))
-        if (tile.elev_n > 0).any():
-            mask = tile.elev_n > 0
-            elev_means.append((tile.elev_sum[mask] / tile.elev_n[mask]).astype(np.float32))
 
     count_max = max(blurred_count_max, 1e-6)
-
-    pct = auto_range_pct
-
-    def _range(buckets: list[np.ndarray], lo: float | None, hi: float | None) -> tuple[float, float]:
-        if not buckets:
-            return 0.0, 1.0
-        flat = np.concatenate(buckets)
-        if flat.size == 0:
-            return 0.0, 1.0
-        auto_lo, auto_hi = float(np.percentile(flat, pct)), float(np.percentile(flat, 100 - pct))
-        return (lo if lo is not None else auto_lo, hi if hi is not None else auto_hi)
-
-    s_lo, s_hi = _range(speed_means, speed_min_ms, speed_max_ms)
-    h_lo, h_hi = _range(hr_means, hr_min_bpm, hr_max_bpm)
-    g_lo, g_hi = _range(grad_means, None, None)
-
-    elev_abs_hi = 0.0
-    if elev_means:
-        flat = np.concatenate(elev_means)
-        if flat.size:
-            elev_abs_hi = max(
-                abs(float(np.percentile(flat, pct))),
-                abs(float(np.percentile(flat, 100 - pct))),
-            )
-        elev_abs_hi = max(elev_abs_hi, 1e-6)
 
     if not math.isfinite(date_min):
         date_min, date_max_val = 0.0, 1.0
 
     return ZoomStats(
         count_max=count_max,
-        speed_range=(s_lo, s_hi),
-        hr_range=(h_lo, h_hi),
-        grad_range=(g_lo, g_hi),
-        elev_abs_hi=elev_abs_hi,
         date_range=(date_min, date_max_val),
         recent_count_3mo_max=max(blurred_recent_count_3mo_max, 1e-6),
         recent_count_max=max(blurred_recent_count_max, 1e-6),
@@ -640,22 +462,6 @@ def _to_rgba_u8(norm: np.ndarray, cmap: mcolors.LinearSegmentedColormap, alpha: 
     if alpha is not None:
         rgba[:, :, 3] = alpha
     return (rgba * 255).clip(0, 255).astype(np.uint8)
-
-
-def _solid_color_alpha_u8(rgb: tuple[int, int, int], alpha: np.ndarray) -> np.ndarray:
-    """Constant-RGB image with a per-pixel alpha channel."""
-    h, w = alpha.shape
-    arr = np.zeros((h, w, 4), dtype=np.uint8)
-    arr[:, :, 0] = rgb[0]
-    arr[:, :, 1] = rgb[1]
-    arr[:, :, 2] = rgb[2]
-    arr[:, :, 3] = (alpha * 255).clip(0, 255).astype(np.uint8)
-    return arr
-
-
-# Steepness layer colour: a deep forest green — saturated enough to pop on
-# dark basemaps, dark enough to read on light basemaps.
-_GRAD_COLOR_RGB = (20, 140, 60)
 
 
 def _presence_alpha_for_tile(n_grid_blurred: np.ndarray, n_grid_raw: np.ndarray) -> np.ndarray:
@@ -680,13 +486,7 @@ def _save_tile_pngs(  # noqa: PLR0913
     recency_gamma: float = 1.0,
 ) -> int:
     """Blur, normalize, colour-map, and save PNGs for every tile at this zoom."""
-    s_lo, s_hi = stats.speed_range
-    h_lo, h_hi = stats.hr_range
-    g_lo, g_hi = stats.grad_range
     d_lo, d_hi = stats.date_range
-    s_span = max(s_hi - s_lo, 1e-6)
-    h_span = max(h_hi - h_lo, 1e-6)
-    g_span = max(g_hi - g_lo, 1e-6)
     d_span = max(d_hi - d_lo, 1.0)
     # Spread date_max across a small window so the recency layer matches the
     # Gaussian-blurred layers' visual thickness. Size ≈ 2*margin + 1.
@@ -710,43 +510,6 @@ def _save_tile_pngs(  # noqa: PLR0913
         top_routes_norm = cnorm_clip**0.75
         clog = np.log1p(b_count) / np.log1p(max(stats.count_max, 1e-9))
         clog = np.clip(clog, 0, 1)
-
-        # Speed
-        b_speed_s = b["speed_sum"]
-        b_speed_n = b["speed_n"]
-        speed_mean = np.where(b_speed_n > 0, b_speed_s / b_speed_n, 0)
-        speed_norm = np.clip((speed_mean - s_lo) / s_span, 0, 1)
-        speed_norm = np.where(b_speed_n > 0, speed_norm, 0)
-        alpha_speed = _presence_alpha_for_tile(b_speed_n, raw.speed_n)
-
-        # HR
-        b_hr_s = b["hr_sum"]
-        b_hr_n = b["hr_n"]
-        hr_mean = np.where(b_hr_n > 0, b_hr_s / b_hr_n, 0)
-        hr_norm = np.clip((hr_mean - h_lo) / h_span, 0, 1)
-        hr_norm = np.where(b_hr_n > 0, hr_norm, 0)
-        alpha_hr = _presence_alpha_for_tile(b_hr_n, raw.hr_n)
-
-        # Gradient (absolute)
-        b_grad_s = b["grad_sum"]
-        b_grad_n = b["grad_n"]
-        grad_mean = np.where(b_grad_n > 0, b_grad_s / b_grad_n, 0)
-        grad_norm = np.clip((grad_mean - g_lo) / g_span, 0, 1)
-        grad_norm = np.where(b_grad_n > 0, grad_norm, 0)
-        # Quadratic falloff: flat pixels fade to near-zero alpha; steep
-        # pixels stay fully saturated.
-        alpha_grad = _presence_alpha_for_tile(b_grad_n, raw.grad_n) * grad_norm**2
-
-        # Gradient change (signed)
-        b_elev_s = b["elev_sum"]
-        b_elev_n = b["elev_n"]
-        elev_mean = np.where(b_elev_n > 0, b_elev_s / b_elev_n, 0)
-        elev_norm = np.clip(elev_mean / max(stats.elev_abs_hi, 1e-6), -1, 1)
-        elev_norm = np.where(b_elev_n > 0, elev_norm, 0)
-        # Up-vs-down layer: fade pixels that are roughly flat (|elev_norm| ≈ 0)
-        # so only segments with a clear direction stand out.
-        directionality = np.abs(elev_norm)  # 0 at flat, 1 at the percentile extremes
-        alpha_elev = _presence_alpha_for_tile(b_elev_n, raw.elev_n) * (0.05 + 0.95 * directionality)
 
         # Recency (max-filtered, viridis on normalised date_max).
         # Gamma > 1 compresses older dates into the dark end so the recent
@@ -779,10 +542,6 @@ def _save_tile_pngs(  # noqa: PLR0913
         layer_imgs = {
             "count": _to_rgba_u8(top_routes_norm, CMAP_COUNT),
             "count_log": _to_rgba_u8(clog, CMAP_COUNT),
-            "speed": _to_rgba_u8(speed_norm, CMAP_SPEED, alpha_speed),
-            "hr": _to_rgba_u8(hr_norm, CMAP_HR, alpha_hr),
-            "grad": _solid_color_alpha_u8(_GRAD_COLOR_RGB, alpha_grad),
-            "elev": _to_rgba_u8((elev_norm + 1) / 2, CMAP_ELEV, alpha_elev),
             "recency": _to_rgba_u8(date_norm, CMAP_RECENCY, alpha_recency),
             "freshness_3mo": _to_rgba_u8(fresh3_norm, CMAP_COUNT),
             "freshness": _to_rgba_u8(fresh_norm, CMAP_COUNT),
@@ -811,9 +570,6 @@ class PyramidResult:
     max_zoom: int
     bounds_latlon: list[list[float]]
     centre_latlon: list[float]
-    speed_range: tuple[float, float]
-    hr_range: tuple[float, float]
-    grad_range: tuple[float, float]
     count_max: float
     date_range_days: tuple[float, float]
     recent_count_3mo_max: float
@@ -851,8 +607,8 @@ def _auto_min_zoom(tiles: SparseTiles, z_max: int, target_px: int) -> int:
     return max(0, math.ceil(z_max - math.log2(span_px_at_zmax / target_px)))
 
 
-# One SparseTile is 13 float32 grids of 256x256 px (3.25 MB).
-_TILE_BYTES = 13 * TILE_SIZE * TILE_SIZE * 4
+# One SparseTile is 5 float32 grids of 256x256 px (1.25 MB).
+_TILE_BYTES = 5 * TILE_SIZE * TILE_SIZE * 4
 
 
 def available_memory_bytes() -> int | None:
@@ -948,7 +704,6 @@ def build_pyramid(
         recent_cutoff_3mo,
         recent_cutoff_12mo,
         recent_cutoff_36mo,
-        altitude_smoothing_window=config.altitude_smoothing_window,
     )
     log.info("z=%d painted: %d occupied tiles", z_max, len(current_tiles))
 
@@ -970,32 +725,12 @@ def build_pyramid(
             break
         stats = _compute_zoom_stats(
             current_tiles,
-            config.auto_range_pct,
             sigma,
             margin,
-            config.speed_min_ms,
-            config.speed_max_ms,
-            config.hr_min_bpm,
-            config.hr_max_bpm,
         )
 
         if z == z_max:
             base_stats = stats
-            log.info(
-                "z=%d Pace range: %.2f-%.2f m/s ≈ %s - %s",
-                z,
-                stats.speed_range[0],
-                stats.speed_range[1],
-                pace_min_per_km(stats.speed_range[1]),
-                pace_min_per_km(stats.speed_range[0]),
-            )
-            log.info("z=%d HR range: %.0f-%.0f bpm", z, stats.hr_range[0], stats.hr_range[1])
-            log.info(
-                "z=%d Gradient: %.1f%%-%.1f%%",
-                z,
-                stats.grad_range[0] * 100,
-                stats.grad_range[1] * 100,
-            )
 
         saved = _save_tile_pngs(
             current_tiles,
@@ -1021,9 +756,6 @@ def build_pyramid(
         max_zoom=z_max,
         bounds_latlon=bounds,
         centre_latlon=centre,
-        speed_range=base_stats.speed_range,
-        hr_range=base_stats.hr_range,
-        grad_range=base_stats.grad_range,
         count_max=base_stats.count_max,
         date_range_days=base_stats.date_range,
         recent_count_3mo_max=base_stats.recent_count_3mo_max,
@@ -1063,9 +795,6 @@ def load_pyramid_metadata(tiles_dir: Path) -> PyramidResult:
         max_zoom=payload["max_zoom"],
         bounds_latlon=payload["bounds_latlon"],
         centre_latlon=payload["centre_latlon"],
-        speed_range=tuple(payload["speed_range"]),
-        hr_range=tuple(payload["hr_range"]),
-        grad_range=tuple(payload["grad_range"]),
         count_max=payload["count_max"],
         date_range_days=tuple(payload.get("date_range_days", (0, 1))),
         recent_count_3mo_max=payload.get("recent_count_3mo_max", 1.0),

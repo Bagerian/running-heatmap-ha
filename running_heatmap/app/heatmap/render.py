@@ -171,9 +171,6 @@ def build_and_save(
     m.get_root().html.add_child(
         folium.Element(
             build_legend_html(
-                speed_range=default_pyramid.speed_range,
-                hr_range=default_pyramid.hr_range,
-                grad_range=default_pyramid.grad_range,
                 count_max=default_pyramid.count_max,
                 date_range_days=default_pyramid.date_range_days,
                 recent_count_3mo_max=default_pyramid.recent_count_3mo_max,

@@ -83,7 +83,7 @@ def load_tracks(
     """Parse track files (FIT / GPX / TCX) with per-activity disk caching.
 
     Cache files are named after the track file so the same cache works for
-    strava_export + intervals.icu sources.
+    Strava and Garmin.
     """
     cache_dir.mkdir(parents=True, exist_ok=True)
 

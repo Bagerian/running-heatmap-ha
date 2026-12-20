@@ -54,7 +54,7 @@
   td.actions { text-align: right; }
   .src { padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; }
   .src-strava { background: #4a2e0a; color: #ffba76; }
-  .src-intervals { background: #0a3c4a; color: #76d3ff; }
+  .src-garmin { background: #0a3c4a; color: #76d3ff; }
   button {
     background: #222; color: var(--fg);
     border: 1px solid var(--border); border-radius: 6px;
@@ -78,7 +78,7 @@
   <select id="src-filter">
     <option value="">All sources</option>
     <option value="strava">Strava only</option>
-    <option value="intervals">Intervals only</option>
+    <option value="garmin">Garmin only</option>
   </select>
   <select id="excl-filter">
     <option value="">All states</option>
@@ -163,12 +163,12 @@ function render() {
   tbody.innerHTML = rows.map(r => {
     const kmStr = r.distance_m == null ? "—" : (r.distance_m / 1000).toFixed(2);
     const elevStr = r.elevation_gain_m == null ? "—" : Math.round(r.elevation_gain_m);
-    const reimport = r.source === "intervals" && !r.from_strava
+    const reimport = r.source === "garmin"
       ? `<button data-act="reimport" data-id="${r.id}">re-import</button>`
       : "";
     const url = r.source === "strava"
       ? `https://www.strava.com/activities/${r.id}`
-      : `https://intervals.icu/activities/${r.id}`;
+      : `https://connect.garmin.com/modern/activity/${r.id}`;
     return `<tr class="${r.excluded ? 'excluded' : ''}" data-id="${r.id}" data-source="${r.source}">
       <td>${fmtDate(r.date)}</td>
       <td><span class="src src-${r.source}">${r.source}</span></td>
@@ -238,7 +238,7 @@ document.addEventListener("click", async (e) => {
     row.excluded = !row.excluded;
     render();
   } else if (act === "reimport") {
-    if (!confirm(`Re-import ${id}? This evicts caches and re-downloads the FIT.`)) return;
+    if (!confirm(`Download this activity from Garmin again?`)) return;
     btn.disabled = true;
     btn.textContent = "syncing…";
     const r = await postJson("api/reimport", { id });

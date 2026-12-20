@@ -19,7 +19,8 @@ from heatmap.config import Config
 from heatmap.constants import EARTH_RADIUS_KM
 from heatmap.render import build_and_save
 from heatmap.routes import save_routes
-from heatmap.sources import intervals_icu
+from heatmap.sources import garmin
+from heatmap.sources import strava_export
 from heatmap.stats_panel import load_stats_panel_data
 from heatmap.stats_panel import save_stats_panel_data
 from heatmap.stats_panel import stats_panel_data_from_tracks
@@ -34,34 +35,16 @@ warnings.filterwarnings("ignore")
 
 log = logging.getLogger(__name__)
 
-__all__ = ["Config", "configure_logging", "run", "sync_intervals_icu"]
+__all__ = ["Config", "configure_logging", "run", "sync_garmin"]
 
 
-def sync_intervals_icu(config: Config) -> intervals_icu.SyncResult:
-    """Sync intervals.icu activities into the local cache.
-
-    Skipped (empty result) if `config.sync_enabled` is False,
-    `HEATMAP_SKIP_SYNC=1`, or `INTERVALS_ICU_API_KEY` is unset.
-    """
-    if not config.sync_enabled:
-        log.info("config.sync_enabled=False — skipping intervals.icu sync")
-        return intervals_icu.SyncResult(0, frozenset())
-    if os.environ.get("HEATMAP_SKIP_SYNC"):
-        log.info("HEATMAP_SKIP_SYNC set — skipping intervals.icu sync")
-        return intervals_icu.SyncResult(0, frozenset())
-
-    api_key = os.environ.get("INTERVALS_ICU_API_KEY")
-    athlete_id = os.environ.get("INTERVALS_ICU_ATHLETE_ID")
-    if not api_key or not athlete_id:
-        log.info("INTERVALS_ICU_API_KEY/ATHLETE_ID unset — skipping intervals.icu sync")
-        return intervals_icu.SyncResult(0, frozenset())
-
-    return intervals_icu.sync(
-        config.resolved_intervals_icu_cache_dir(),
-        athlete_id=athlete_id,
-        api_key=api_key,
-        periods=config.import_periods(),
-    )
+def sync_garmin(config: Config) -> int:
+    """Download new Garmin activities. Does nothing without an API key."""
+    api_key = os.environ.get("GARMIN_API_KEY")
+    if not api_key:
+        log.info("No Garmin API key set, skipping Garmin")
+        return 0
+    return garmin.sync(config.resolved_garmin_cache_dir(), api_key, strava_export.start_times(config))
 
 
 def configure_logging(level: int = logging.INFO) -> None:
@@ -132,12 +115,6 @@ _FINGERPRINT_CONFIG_FIELDS = (
     "padding_m",
     "blur_sigma_px",
     "recency_gamma",
-    "altitude_smoothing_window",
-    "speed_min_ms",
-    "speed_max_ms",
-    "hr_min_bpm",
-    "hr_max_bpm",
-    "auto_range_pct",
 )
 
 
@@ -155,7 +132,7 @@ def _profile_input_fingerprint(
     forced_min_zoom: int | None,
 ) -> str:
     payload = {
-        "version": 5,
+        "version": 6,
         "profile": profile,
         "types": sorted(_profile_type_values(types)),
         "forced_min_zoom": forced_min_zoom,
@@ -200,7 +177,7 @@ def _confirm_full_rebuild(n_new: int, profiles_to_build: set[str], profiles_to_r
     if os.environ.get("HEATMAP_YES") or not sys.stdin.isatty():
         return True
     print()
-    print(f"  intervals.icu sync: {n_new} new activit{'y' if n_new == 1 else 'ies'}")
+    print(f"  Garmin sync: {n_new} new activit{'y' if n_new == 1 else 'ies'}")
     if profiles_to_reuse:
         print(f"  Rebuild profiles: {', '.join(sorted(profiles_to_build)) or 'none'}")
         print(f"  Reuse cached profiles: {', '.join(sorted(profiles_to_reuse))}")
@@ -294,7 +271,7 @@ def _render_cached_outputs(config: Config, profiles: dict[str, list[str]]) -> st
 
 
 def _refresh_routes(config: Config, profiles: dict[str, list[str]]) -> None:
-    sync_intervals_icu(config)
+    sync_garmin(config)
     df_all, home_lat, home_lon = load_all(config)
     if df_all.empty:
         raise ValueError("No activities loaded — check sources.")
@@ -341,7 +318,7 @@ def run(config: Config) -> str:
         log.info("HEATMAP_HTML_ONLY set — skipping pyramid build")
         return _render_cached_outputs(config, profiles)
 
-    sync_result = sync_intervals_icu(config)
+    n_new = sync_garmin(config)
     df_all, home_lat, home_lon = load_all(config)
     if df_all.empty:
         msg = "No activities loaded — check sources."
@@ -393,7 +370,7 @@ def run(config: Config) -> str:
                 pyramid_by_profile[profile], stats_by_profile[profile] = results[profile]
         return build_and_save(pyramid_by_profile, config, stats_by_profile=stats_by_profile)
 
-    if not _confirm_full_rebuild(sync_result.downloaded, profiles_to_build, profiles_to_reuse):
+    if not _confirm_full_rebuild(n_new, profiles_to_build, profiles_to_reuse):
         log.info("Aborted before full rebuild. Run `make sync` for sync-only.")
         return ""
 

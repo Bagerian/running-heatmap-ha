@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 import ha_options
 from heatmap import configure_logging
 from heatmap.admin import list_activities
-from heatmap.admin import reimport_intervals
+from heatmap.admin import reimport_garmin
 from heatmap.admin import set_excluded
 from heatmap.serve import HeatmapHandler
 from main import config
@@ -129,8 +129,7 @@ class Updater:
             "has_map": html.exists(),
             "map_version": int(html.stat().st_mtime) if html.exists() else 0,
             "finished_at": self.finished_at,
-            "configured": bool(os.environ.get("INTERVALS_ICU_API_KEY")) or _has_strava(),
-            "strava_only": _strava_only_count(),
+            "configured": bool(os.environ.get("GARMIN_API_KEY")) or _has_strava(),
             "strava_note": ha_options.strava_note(),
         }
 
@@ -152,23 +151,9 @@ def _has_strava() -> bool:
     return (ha_options.STRAVA_DIR / "activities.csv").exists() or ha_options._newest_export() is not None
 
 
-def _strava_only_count() -> int:
-    path = config.resolved_intervals_icu_cache_dir() / "sync_state.json"
-    try:
-        return int(json.loads(path.read_text()).get("strava_only", 0))
-    except (OSError, ValueError):
-        return 0
-
-
 def _friendly(message: str) -> str:
     if message.startswith(("No activities loaded", "No profile produced")):
-        n = _strava_only_count()
-        if n:
-            return (
-                f"intervals.icu lists {n} activities, but they came from Strava and Strava does not let "
-                "intervals.icu share them. See “Using a Strava export” in the Documentation tab."
-            )
-        return "No GPS activities were found yet. Check the settings in the Configuration tab."
+        return "No GPS activities were found yet. Add a Strava export or a Garmin API key. The Documentation tab explains both."
     return message
 
 
@@ -235,7 +220,7 @@ class Handler(HeatmapHandler):
             self._send_json({"ok": updater.request()})
         elif path == "/api/exclude":
             source, ids = body.get("source"), body.get("ids")
-            if source not in ("strava", "intervals") or not isinstance(ids, list):
+            if source not in ("strava", "garmin") or not isinstance(ids, list):
                 self._send_json({"ok": False, "error": "bad request"}, 400)
                 return
             with updater.state_lock:
@@ -254,7 +239,7 @@ class Handler(HeatmapHandler):
             self._send_json({"ok": False, "error": "An update is running. Try again when it has finished."})
             return
         try:
-            self._send_json(reimport_intervals(config, activity_id))
+            self._send_json(reimport_garmin(config, activity_id))
         except Exception as err:
             log.exception("Re-import failed")
             self._send_json({"ok": False, "error": str(err)})
@@ -283,6 +268,7 @@ def main() -> None:
         ha_options.SHARE_DIR.mkdir(parents=True, exist_ok=True)
     except OSError as err:
         log.warning("Could not create %s: %s", ha_options.SHARE_DIR, err)
+    ha_options.remove_old_data()
     updater.start()
     log.info("Running Heatmap is ready. Open it from the Home Assistant sidebar.")
     ThreadingHTTPServer(("", PORT), Handler).serve_forever()

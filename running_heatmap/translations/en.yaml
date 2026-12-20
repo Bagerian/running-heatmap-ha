@@ -1,19 +1,10 @@
 configuration:
-  intervals_icu_api_key:
-    name: intervals.icu API key
-    description: From intervals.icu > Settings > Developer Settings. Leave empty if you only use a Strava export.
-  intervals_icu_athlete_id:
-    name: intervals.icu athlete ID
-    description: Shown next to the API key, for example i12345.
-  import_months:
-    name: Past months to import
-    description: Only these months are requested. Separate with commas, and use two dots for a range, for example 2016-07..2016-12, 2018-04.
-  import_from:
-    name: Import everything from
-    description: From this month on, all activities are imported, for example 2026-05. Leave this and the past months empty to import everything.
+  garmin_api_key:
+    name: Garmin API key
+    description: Adds new activities by itself. Create the key at connect.garmin.com under Settings > Personal API Key. Leave empty if you only use a Strava export.
   update_every_hours:
     name: Update every (hours)
-    description: How often to look for new activities. 0 means only when the app starts or you press Update now.
+    description: How often to look for new Garmin activities. 0 means only when the app starts or you press Update now.
   max_detail:
     name: Map detail
     description: 12 to 17. Each step up needs several times more time, memory and disk space. 15 suits most devices.

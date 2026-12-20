@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+
+- New: imports new activities from Garmin Connect, with your own key for Garmin's official Personal API. It continues where your Strava export ends, and activities found in both are shown once.
+- Removed: intervals.icu, the past months setting and the start month setting. The whole Strava export is used now.
+- Removed from the heatmap view: Metrics (pace, heart rate, steepness, uphill / downhill). Updates are faster and need much less memory.
+- Removed from the routes view: segments and the distance numbers on a highlighted route.
+- Removed the Dark (DarkMatter) background map.
+- The Strava export is also found in `share/running_heatmap` and in a folder inside it.
+
 ## 1.3.0
 
 - Strava exports are now read in any account language, including Polish. Real English exports failed too, and work now.

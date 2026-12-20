@@ -15,13 +15,12 @@ native speed field) speed is derived from timestamps + position deltas.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import gzip
 import io
 import logging
 import math
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 

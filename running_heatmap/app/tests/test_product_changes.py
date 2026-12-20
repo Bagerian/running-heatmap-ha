@@ -66,7 +66,7 @@ class ProductChangeTests(unittest.TestCase):
             result = build_pyramid(
                 [track],
                 Path(tmp),
-                Config(min_zoom=12, max_zoom=12, altitude_smoothing_window=1),
+                Config(min_zoom=12, max_zoom=12),
             )
 
             self.assertFalse((result.tiles_dir / "hill").exists())
@@ -124,18 +124,6 @@ class ProductChangeTests(unittest.TestCase):
         self.assertEqual(payload["activities"][0]["type"], "Run")
         self.assertIsNone(payload["activities"][0]["distance_m"])
         self.assertEqual(payload["activities"][0]["points"], [[49.0, 8.0], [49.001, 8.001]])
-        self.assertEqual(payload["activities"][0]["elapsed_s"], [0.0, 20.0])
-        self.assertEqual(len(payload["activities"][0]["progress_m"]), 2)
-        self.assertEqual(payload["activities"][0]["progress_m"][0], 0.0)
-        self.assertGreater(payload["activities"][0]["progress_m"][1], 100)
-        self.assertEqual(payload["activities"][0]["heart_rate_bpm_seconds"], [0.0, 2800.0])
-        self.assertEqual(payload["activities"][0]["heart_rate_duration_s"], [0.0, 20.0])
-        self.assertEqual(payload["activities"][0]["cadence_spm_seconds"], [0.0, 3400.0])
-        self.assertEqual(payload["activities"][0]["power_watt_seconds"], [0.0, 6000.0])
-        self.assertEqual(payload["activities"][0]["temperature_c_seconds"], [0.0, 420.0])
-        self.assertEqual(payload["activities"][0]["elevation_m"], [101.0, 103.5])
-        self.assertEqual(payload["activities"][0]["elevation_gain_progress_m"], [0.0, 2.5])
-        self.assertEqual(payload["activities"][0]["elevation_loss_progress_m"], [0.0, 0.0])
 
     def test_xml_parsers_keep_extended_metrics(self) -> None:
         gpx = """<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"
@@ -190,10 +178,6 @@ class ProductChangeTests(unittest.TestCase):
         self.assertIn('name="route-type" value="Run" checked', html)
         self.assertIn('name="route-type" value="Trail Run" checked', html)
         self.assertIn('name="route-type" value="Hike" checked', html)
-        self.assertIn('<div class="group-title">Metrics</div>', html)
-        self.assertIn("<span>Pace</span>", html)
-        self.assertIn("<span>Heart rate</span>", html)
-        self.assertIn("<span>Uphill / downhill</span>", html)
         self.assertNotIn("<span>Average</span>", html)
         self.assertIn('fetch("routes.json")', html)
         self.assertIn("L.canvas({padding: 0.5, tolerance: 6})", html)
@@ -202,47 +186,18 @@ class ProductChangeTests(unittest.TestCase):
         self.assertIn("zoom <= 3 ? 24", html)
         self.assertIn("routesMaxZoom = heatmapMaxZoom + 1", html)
         self.assertIn("bindTooltip", html)
-        self.assertIn("function kilometerPoints(activity)", html)
-        self.assertIn("markerStepKm", html)
-        self.assertIn('className: "km-marker"', html)
         self.assertIn('window.addEventListener("activityfilterschange"', html)
-        self.assertIn('id="segment-draw"', html)
-        self.assertIn('id="segment-results"', html)
-        self.assertIn("function intersectionFraction", html)
-        self.assertIn("function segmentEffort", html)
-        self.assertIn("function segmentEffortPoints", html)
-        self.assertIn("start_index: startIndex", html)
-        self.assertIn("finish_fraction: event.fraction", html)
-        self.assertIn("record === selectedRoute && record.segmentEffort", html)
-        self.assertIn('color: "#fbbf24"', html)
-        self.assertIn("localStorage.setItem", html)
-        self.assertIn('data-sort="time"', html)
-        self.assertIn('data-sort="distance"', html)
-        self.assertIn('data-sort="pace"', html)
-        self.assertIn('data-sort="heart_rate"', html)
-        self.assertIn("function formatSegmentPace", html)
-        self.assertIn("average_hr_bpm", html)
-        for column in ("elevation_gain", "elevation_loss", "grade", "cadence", "power", "temperature"):
-            self.assertIn(f'data-sort="{column}"', html)
-            self.assertIn(f'data-segment-column-toggle="{column}"', html)
-        self.assertIn("running-heatmap-segment-columns", html)
-        self.assertIn('id="segment-chart"', html)
-        self.assertIn("function renderSegmentChart", html)
-        self.assertIn("progress_m", html)
         self.assertIn("function focusRoute", html)
         self.assertIn("getBoundsZoom", html)
         self.assertIn("Math.min(routesMaxZoom, fitZoom)", html)
         self.assertNotIn("fitZoom - 1", html)
         self.assertIn("autoPan: false", html)
-        self.assertIn('id="segment-chart-tooltip"', html)
-        self.assertIn("function setEffortHover", html)
-        self.assertIn("function setEffortSelected", html)
-        self.assertIn("function showSegmentTooltip", html)
-        self.assertIn("is-selected", html)
         self.assertIn("function clearRouteSelection", html)
         self.assertIn("selectedRoute && record !== selectedRoute", html)
         self.assertIn("style.opacity *= 0.2", html)
         self.assertNotIn("__ROUTE_TYPE_META__", html)
+        for removed in ("Metrics", "Segment", "segment", "km-marker", "DarkMatter"):
+            self.assertNotIn(removed, html)
 
     def test_stats_panel_exposes_route_filter_state(self) -> None:
         data = StatsPanelData(

@@ -7,9 +7,6 @@ from dataclasses import field
 from enum import StrEnum
 from pathlib import Path
 
-from heatmap.periods import parse_periods
-from heatmap.periods import Period
-
 # Project root = parent of the `heatmap/` package directory.
 # Anchoring paths here means `make run` works regardless of CWD.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -18,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = Path(os.environ.get("HEATMAP_DATA_DIR") or PROJECT_ROOT)
 DEFAULT_ACTIVITIES_DIR = DATA_ROOT / "strava_export"
 DEFAULT_CACHE_DIR = DATA_ROOT / "cache"
-DEFAULT_INTERVALS_ICU_CACHE_DIR = DEFAULT_CACHE_DIR / "intervals_icu"
+DEFAULT_GARMIN_CACHE_DIR = DEFAULT_CACHE_DIR / "garmin"
 DEFAULT_OUTPUT_DIR = DATA_ROOT / "outputs"
 
 
@@ -63,23 +60,13 @@ class Config:
     # Path to your unzipped Strava export. None = <project_root>/strava_export.
     activities_dir: str | None = None
 
-    # Local cache for activities synced from intervals.icu.
-    # None = <project_root>/cache/intervals_icu/.
-    intervals_icu_cache_dir: str | None = None
+    # Local cache for activities from Garmin Connect. None = <data>/cache/garmin.
+    garmin_cache_dir: str | None = None
 
-    # If False, skip the intervals.icu sync step (offline / CI runs).
-    # The sync is also skipped when INTERVALS_ICU_API_KEY is unset.
-    sync_enabled: bool = True
-
-    # Strava activity IDs to drop from the load. Use when an activity's GPS
-    # is broken in Strava but you've corrected it on intervals.icu — exclude
-    # the Strava row so dedup keeps the intervals.icu version. The activity
-    # admin UI (`make admin`) appends to this set via the overrides file.
+    # Activities to leave out. Normally managed on the Activities page, which
+    # writes them to the overrides file.
     excluded_strava_ids: list[str] = field(default_factory=list)
-
-    # Same idea for intervals.icu IDs (e.g. activities you don't want on
-    # the heatmap even though they're cached).
-    excluded_intervals_ids: list[str] = field(default_factory=list)
+    excluded_garmin_ids: list[str] = field(default_factory=list)
 
     # Which activity types to include. Use the ActivityType enum or raw strings.
     activity_types: list[str] = field(default_factory=lambda: [ActivityType.RUN])
@@ -99,12 +86,6 @@ class Config:
     # --- Date filter (inclusive); None = unbounded --------------------------
     date_from: str | None = None
     date_to: str | None = None
-
-    # Whole months to import, e.g. "2013-06..2013-08, 2014-01", and the month
-    # from which everything is imported. Both empty = everything. Limits what
-    # is requested from intervals.icu as well as what is drawn.
-    import_months: str = ""
-    import_from: str = ""
 
     # --- Geographic filter --------------------------------------------------
     # Manual home center. None = auto-detected from densest start-point cluster.
@@ -162,33 +143,17 @@ class Config:
     # years but most activity is recent. 1.0 = linear.
     recency_gamma: float = 3.0
 
-    # Per-track altitude smoothing window (odd number of points, centered
-    # moving average). GPS altitude jitter is the main source of false gradients;
-    # smoothing each track's altitude before computing segment deltas removes
-    # most of it. Affects all elevation-derived layers. 1 = no smoothing.
-    altitude_smoothing_window: int = 15
-
-    # --- Colour range — None = auto (percentile clipped) --------------------
-    speed_min_ms: float | None = None
-    speed_max_ms: float | None = None
-    hr_min_bpm: float | None = None
-    hr_max_bpm: float | None = None
-    auto_range_pct: int = 5
-
     # --- Path helpers -------------------------------------------------------
-
-    def import_periods(self) -> list[Period] | None:
-        return parse_periods(self.import_months, self.import_from)
 
     def resolved_activities_dir(self) -> Path:
         """Return the export folder. Missing dir / activities.csv is allowed —
-        an intervals.icu-only setup is valid; the Strava loader returns an
+        a Garmin-only setup is valid; the Strava loader returns an
         empty frame in that case.
         """
         return Path(self.activities_dir) if self.activities_dir else DEFAULT_ACTIVITIES_DIR
 
-    def resolved_intervals_icu_cache_dir(self) -> Path:
-        return Path(self.intervals_icu_cache_dir) if self.intervals_icu_cache_dir else DEFAULT_INTERVALS_ICU_CACHE_DIR
+    def resolved_garmin_cache_dir(self) -> Path:
+        return Path(self.garmin_cache_dir) if self.garmin_cache_dir else DEFAULT_GARMIN_CACHE_DIR
 
     def track_cache_path(self) -> Path:
         """Directory holding one parsed-track file per activity."""
@@ -202,9 +167,9 @@ class Config:
             {*self.excluded_strava_ids, *_load_overrides(self.overrides_path()).get("excluded_strava_ids", [])}
         )
 
-    def all_excluded_intervals_ids(self) -> list[str]:
+    def all_excluded_garmin_ids(self) -> list[str]:
         return sorted(
-            {*self.excluded_intervals_ids, *_load_overrides(self.overrides_path()).get("excluded_intervals_ids", [])}
+            {*self.excluded_garmin_ids, *_load_overrides(self.overrides_path()).get("excluded_garmin_ids", [])}
         )
 
     def resolved_profiles(self) -> dict[str, list[str]]:
