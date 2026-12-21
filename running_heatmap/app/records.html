@@ -40,7 +40,15 @@
   .podium .row:nth-child(2) .dot { background: #cd8b5c; }
   .podium .rank { font-size: 12px; color: #8a8a8a; width: 14px; }
   .podium .time { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .podium .gap { font-size: 11px; color: #7a7a7a; font-variant-numeric: tabular-nums; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .podium .gap { font-size: 11px; color: #7a7a7a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .podium .mid { flex: 1; display: flex; justify-content: center; }
+  .podium { position: relative; }
+  .podium.has-new { border-color: #2f6b45; box-shadow: 0 0 0 1px #2f6b4555, 0 0 22px #22c55e22; }
+  .podium .row.new { background: #13251a; margin: 0 -18px; padding-left: 18px; padding-right: 18px; }
+  .podium .row.new + .row, .podium .row + .row.new { border-top-color: #1f3a28; }
+  .podium.has-ribbon h3 { padding-right: 64px; }
+  .podium .ribbon { position: absolute; top: 0; right: 46px; background: #4ade80; color: #0b2a17; font-size: 10px; font-weight: 800;
+    letter-spacing: .08em; padding: 5px 7px 9px; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
   .podium .row .when { font-size: 11px; }
   .ic { display: inline-flex; flex: none; }
   .chip { width: 36px; height: 36px; flex: none; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
@@ -162,16 +170,24 @@ const TROPHY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stro
 
 // A ranked card: the best result big and gold on top, places 2–5 below with how far behind the best they are.
 // items: [{ value, gap, note, activity }]; note is shown next to the best result's date.
+// A result set in the last NEW_DAYS days is marked as new.
+const NEW_DAYS = 14;
+const isNew = a => Date.now() - new Date(a.date.length > 10 ? a.date : a.date + "T12:00") < NEW_DAYS * 86400e3;
+const SPARKLE = '<svg width="12" height="12" viewBox="0 0 24 24" fill="#4ade80" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>';
+
 function podium(title, items) {
   if (!items.length) return null;
   const [best, ...rest] = items;
   const head = el("div", { class: "head" }, el("h3", {}, title));
   head.insertAdjacentHTML("beforeend", TROPHY);
-  return el("div", { class: "card podium" },
+  const fresh = items.some(r => isNew(r.activity));
+  const mid = r => { const m = el("span", { class: "mid" }); if (isNew(r.activity)) { m.innerHTML = SPARKLE; m.title = "New record"; } return m; };
+  return el("div", { class: `card podium${fresh ? " has-new" : ""}${isNew(best.activity) ? " has-ribbon" : ""}` },
+    isNew(best.activity) ? el("div", { class: "ribbon", title: `New best in the last ${NEW_DAYS} days` }, "NEW") : null,
     el("div", { class: "top" }, head, el("div", { class: "best" }, best.value), el("div", { class: "when" }, link(best.activity), best.note ? ` · ${best.note}` : null)),
-    rest.length ? el("div", { class: "rest" }, ...rest.map((r, i) => el("div", { class: "row" },
+    rest.length ? el("div", { class: "rest" }, ...rest.map((r, i) => el("div", { class: `row${isNew(r.activity) ? " new" : ""}` },
       el("span", { class: "dot" }), el("span", { class: "rank" }, String(i + 2)), el("span", { class: "time" }, r.value),
-      el("span", { class: "gap" }, r.gap || ""), el("span", { class: "when" }, link(r.activity))))) : null);
+      el("span", { class: "gap" }, r.gap || ""), mid(r), el("span", { class: "when" }, link(r.activity))))) : null);
 }
 const behind = s => Math.round(s) > 0 ? `+${fmtTime(s)}` : "same time";
 

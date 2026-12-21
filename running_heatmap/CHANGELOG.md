@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.0
+
+- Records: records set in the last 14 days are marked. Their card glows green, a new best gets a "NEW" ribbon, and a new 2nd to 5th place gets a green row with a sparkle.
+
 ## 2.8.1
 
 - Records: Longest run, Longest time on feet and Most climbing have their own section, Biggest runs.
