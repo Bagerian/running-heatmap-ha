@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.1
+
+- Climbing: a red volcano for each time you've climbed the height of Olympus Mons, with a dim one for the part-way climb. The Olympus Mons line turns red once you've passed it.
+
 ## 2.9.0
 
 - Records: records set in the last 14 days are marked. Their card glows green, a new best gets a "NEW" ribbon, and a new 2nd to 5th place gets a green row with a sparkle.

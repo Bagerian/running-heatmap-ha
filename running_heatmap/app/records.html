@@ -66,7 +66,8 @@
   .journey .name span:last-child { color: #8a8a8a; font-variant-numeric: tabular-nums; }
   .bar { height: 6px; border-radius: 3px; background: #2a2a2a; }
   .bar div { height: 6px; border-radius: 3px; background: #e5b84b; min-width: 3px; }
-  .peaks { display: flex; flex-wrap: wrap; gap: 2px; }
+  .peaks { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: -4px; }
+  .hero .extra.mars { color: #f0a08a; }
   .mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
   .mini .card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
   .mini .label { font-size: 11px; color: var(--muted); }
@@ -137,6 +138,7 @@ const link = a => el("a", { href: LINKS[a.source](a.id), target: "_blank", rel: 
 const ICONS = {
   route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
   mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>',
+  volcano: '<path d="M2 21 8.5 10h7L22 21z"/><path d="M10 10l1-2h2l1 2"/><path d="M11 5c0-1 1-1 1-2M13.5 5.5c0-1 1-1 1-2"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
@@ -273,17 +275,23 @@ function fun(d) {
     reached.length ? el("div", { class: "done" }, ...reached.map(([short, , r]) => el("span", {}, `✓ ${times(r)}× ${short}`))) : null,
     ...ahead.map(([short, , r], i) => el("div", {}, el("div", { class: "name" }, el("span", {}, i ? short[0].toUpperCase() + short.slice(1) : `Next: ${short}`),
       el("span", {}, pct(r))), barEl(r * 100))));
-  const everests = f.climb_m / 8849, whole = Math.floor(everests);
-  const peaks = el("div", { class: "peaks" }, ...Array.from({ length: Math.min(whole, 12) }, () => icon("mountain", "#e5b84b", 22)),
-    whole < 12 && everests % 1 >= 0.05 ? icon("mountain", "#5a4a20", 22) : null);
+  // One bright icon per full climb, a dim one for the part-way climb, at most 12.
+  const icons = (name, ratio, bright, dim) => {
+    const whole = Math.floor(ratio);
+    return el("div", { class: "peaks" }, ...Array.from({ length: Math.min(whole, 12) }, () => icon(name, bright, 22)),
+      whole < 12 && ratio % 1 >= 0.05 ? icon(name, dim, 22) : null);
+  };
+  const everests = f.climb_m / 8849, olympus = f.climb_m / 21900;
   const hours = f.secs / 3600;
   const hero = el("div", { class: "hero" },
     el("div", { class: "card main" }, el("div", { class: "label" }, icon("route", "#e5b84b", 16), "Total distance"),
       el("div", { class: "big" }, fmtKm(f.km_all, 0), el("span", { class: "side" }, `runs ${fmtKm(f.km_runs, 0)}`)), journey),
     el("div", { class: "card" }, el("div", { class: "label" }, icon("mountain", "#e5b84b", 16), "Climbing"),
-      el("div", { class: "big" }, `${Math.round(f.climb_m).toLocaleString()} m`), peaks,
+      el("div", { class: "big" }, `${Math.round(f.climb_m).toLocaleString()} m`),
+      icons("mountain", everests, "#e5b84b", "#5a4a20"),
       el("div", { class: "extra" }, `${everests.toFixed(2)}× Mount Everest`),
-      el("div", { class: "extra" }, `${(f.climb_m / 21900).toFixed(2)}× Olympus Mons`)),
+      icons("volcano", olympus, "#e2553a", "#5a2a20"),
+      el("div", { class: `extra${olympus >= 1 ? " mars" : ""}` }, `${olympus.toFixed(2)}× Olympus Mons`)),
     el("div", { class: "card" }, el("div", { class: "label" }, icon("trophy", "#e5b84b", 16), "Biggest month"),
       el("div", { class: "big" }, fmtKm(f.biggest_months[0].km, 0), el("span", { class: "side" }, month(f.biggest_months[0].month))),
       el("div", {}, ...f.biggest_months.slice(1).map((m, i) => el("div", { class: "row3" },
