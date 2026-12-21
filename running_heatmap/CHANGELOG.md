@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.1
+
+- Records: Longest run, Longest time on feet and Most climbing have their own section, Biggest runs.
+- Records: the "(runs since …)" note is gone from the Personal records and Speed titles.
+- Total distance: progress bars are drawn to scale, so 2% and 0.3% no longer look alike.
+- Climbing: shorter Olympus Mons line.
+
 ## 2.8.0
 
 - Activities: new **delete** button. A deleted activity is removed for good and not imported again. It can be brought back with **Restore** under Import test → Left out.
