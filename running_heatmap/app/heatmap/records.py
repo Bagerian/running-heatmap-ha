@@ -200,6 +200,7 @@ def _speed(acts: list[dict], runs: list[dict]) -> dict:
         ((a["secs"] / a["km"], a) for a in runs if a["km"] >= 5 and a["secs"]),
         key=lambda x: x[0],  # noqa: PLR2004
     )
+    timed = [a for a in runs if a["secs"] and a["km"]]
     bands = []
     for lo, hi in _BANDS:
         inside = [a for a in runs if lo <= a["km"] < hi and a["secs"]]
@@ -233,6 +234,7 @@ def _speed(acts: list[dict], runs: list[dict]) -> dict:
         "top_speed": [_ref(a, secs=s, kmh=100 / s * 3.6) for s, a in top[:TOP]],
         "fastest_pace": [_ref(a, pace=p, km=a["km"]) for p, a in fastest_pace[:TOP]],
         "pace_by_length": bands,
+        "usual_pace": sum(a["secs"] for a in timed) / sum(a["km"] for a in timed) if timed else None,
         "by_type": by_type,
     }
 

@@ -3,7 +3,8 @@
 A watch file holds heart rate, power and much more, typically 100 to 500 kB.
 The route alone is a few kB. So every file is read once, its route is stored,
 and the file is deleted. An activity without GPS leaves only its name in the
-index, so it is never downloaded or read again.
+index, so it is never downloaded or read again. The same goes for one the
+user deleted, which keeps its date, name and type so it can be listed.
 """
 
 from __future__ import annotations
@@ -24,11 +25,12 @@ log = logging.getLogger(__name__)
 # Routes smaller than this are indoor sessions with GPS jitter.
 MIN_EXTENT_M = 200.0
 
-OK, NO_GPS, UNREADABLE = "ok", "no_gps", "unreadable"
+OK, NO_GPS, UNREADABLE, DELETED = "ok", "no_gps", "unreadable", "deleted"
 
 
 class RouteStore:
-    """Index: name → [start lat, start lon, extent in m], or [] without GPS."""
+    """Index: name → [start lat, start lon, extent in m], [] without GPS, or
+    {"deleted": {date, name, type}} for one the user deleted."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -46,10 +48,12 @@ class RouteStore:
         return self.folder / f"{name}.route"
 
     def state(self, name: str) -> str | None:
-        """OK, NO_GPS, or None when the activity hasn't been read yet."""
+        """OK, NO_GPS, DELETED, or None when the activity hasn't been read yet."""
         meta = self._index.get(name)
         if meta is None:
             return None
+        if isinstance(meta, dict):
+            return DELETED
         if not meta:
             return NO_GPS
         return OK if self.path(name).exists() else None
@@ -94,6 +98,15 @@ class RouteStore:
     def needs_stats(self, prefix: str) -> int:
         """How many stored routes of a source still lack their stats."""
         return sum(1 for n in self._index if n.startswith(prefix) and self.state(n) == OK and not self.stats(n))
+
+    def delete(self, name: str, info: dict) -> None:
+        """Drop the route for good: it is never read or downloaded again."""
+        self.forget(name)
+        self._index[name] = {"deleted": info}
+
+    def deleted(self) -> dict[str, dict]:
+        """Name → {date, name, type} of every activity the user deleted."""
+        return {n: m["deleted"] for n, m in self._index.items() if isinstance(m, dict)}
 
     def forget(self, name: str) -> None:
         self._index.pop(name, None)

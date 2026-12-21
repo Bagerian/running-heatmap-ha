@@ -25,8 +25,10 @@ from heatmap import configure_logging
 from heatmap import import_check
 from heatmap import records
 from heatmap.admin import count_without_gps
+from heatmap.admin import delete_activity
 from heatmap.admin import list_activities
 from heatmap.admin import reimport_garmin
+from heatmap.admin import restore_activity
 from heatmap.admin import set_excluded
 from heatmap.serve import HeatmapHandler
 from main import config
@@ -279,6 +281,8 @@ class Handler(HeatmapHandler):
             self._send_json({"ok": True})
         elif path == "/api/reimport":
             self._reimport(str(body.get("id") or ""))
+        elif path in ("/api/delete", "/api/restore"):
+            self._delete_or_restore(path == "/api/delete", str(body.get("source") or ""), str(body.get("id") or ""))
         else:
             self.send_error(404)
 
@@ -293,6 +297,28 @@ class Handler(HeatmapHandler):
             self._send_json(reimport_garmin(config, activity_id))
         except Exception as err:
             log.exception("Re-import failed")
+            self._send_json({"ok": False, "error": str(err)})
+        finally:
+            updater.lock.release()
+
+    def _delete_or_restore(self, delete: bool, source: str, activity_id: str) -> None:  # noqa: FBT001
+        if source not in ("strava", "garmin") or not re.fullmatch(r"\w+", activity_id):
+            self._send_json({"ok": False, "error": "bad request"}, 400)
+            return
+        # The update writes the same files, so wait for it rather than lose a change.
+        if not updater.lock.acquire(blocking=False):
+            self._send_json({"ok": False, "error": "An update is running. Try again when it has finished."})
+            return
+        if not delete and source == "strava" and ha_options._newest_export() is None:
+            updater.lock.release()
+            self._send_json({"ok": False, "error": "Restoring needs your Strava export ZIP in the share folder, "
+                             "because the activity is read from it again. Put the ZIP back and try again."})
+            return
+        try:
+            action = delete_activity if delete else restore_activity
+            self._send_json(action(config, source, activity_id))
+        except Exception as err:
+            log.exception("Delete or restore failed")
             self._send_json({"ok": False, "error": str(err)})
         finally:
             updater.lock.release()

@@ -28,6 +28,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from heatmap.config import ActivityType
+from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
 from heatmap.route_store import OK
 from heatmap.sources import CANONICAL_COLS
@@ -314,6 +315,8 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
         for a in listing:
             e = to_entry(a)
             name = route_name(e["id"])
+            if store.state(name) == DELETED:
+                continue
             if index.get(e["id"], {}).get("skip") or store.state(name) == NO_GPS or has_no_gps(a):
                 _skip(index, e)
                 continue

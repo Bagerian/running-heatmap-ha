@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.0
+
+- Activities: new **delete** button. A deleted activity is removed for good and not imported again. It can be brought back with **Restore** under Import test → Left out.
+- Activities: the number columns, On map? and Actions are centred.
+- Records: Usual pace by run length now compares each length with your average pace, and the bars show how many runs there are.
+- Fun stats: Total distance also shows the way to the Moon. Climbing also compares with Olympus Mons. Biggest month shows the month next to the distance.
+
 ## 2.7.0
 
 - Records: new look for Usual pace by run length and Speed per activity type, with a bar per row.

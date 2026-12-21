@@ -41,9 +41,16 @@ The **Records** page shows your best efforts, speed stats, charts and fun stats.
 
 Times come from GPS, so they can differ by a few seconds from Strava or Garmin. Efforts faster than the world record or slower than 15 min/km are treated as GPS errors and left out. After an update from an older version, keep the Strava ZIP in the share folder until the Records page no longer says that runs have no times.
 
-## Hiding an activity
+## Hiding or deleting an activity
 
-Open the heatmap, select **Activities**, press **exclude** on a row, then **Update now**.
+Open the heatmap and select **Activities**.
+
+- **exclude** hides an activity from the map. Press **include** to show it again.
+- **delete** removes it for good: from the map, the records and the app's storage. It is not imported again, from Strava or Garmin.
+
+Press **Update now** afterwards to redraw the map.
+
+Deleted by mistake? Open **Import test**, find it under **Left out** and press **Restore**, then **Update now**. A Strava activity can only come back while your Strava export ZIP is in the share folder.
 
 ## If something goes wrong
 

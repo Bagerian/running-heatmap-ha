@@ -50,8 +50,18 @@
   th.sortable:hover { color: var(--fg); }
   tr.excluded td { color: #555; text-decoration: line-through; }
   td.name { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  td.actions { text-align: right; }
+  td.num { text-align: center; font-variant-numeric: tabular-nums; }
+  th.c, td.c { text-align: center; }
+  td.actions { text-align: center; }
+  td.actions button + button { margin-left: 4px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    background: #222; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px;
+    padding: 10px 16px; font-size: 13px; color: var(--fg); max-width: 90vw;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.6); opacity: 0; pointer-events: none;
+    transition: opacity .2s, transform .2s; z-index: 20;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
   .src { padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; }
   .src-strava { background: #4a2e0a; color: #ffba76; }
   .src-garmin { background: #0a3c4a; color: #76d3ff; }
@@ -100,16 +110,17 @@
       <th>ID</th>
       <th class="sortable" data-sort="name">Name</th>
       <th>Type</th>
-      <th class="sortable num" data-sort="distance_m">Dist (km)</th>
-      <th class="sortable num" data-sort="moving_time_s">Time</th>
-      <th class="sortable num" data-sort="elevation_gain_m">Elev (m)</th>
-      <th>On map?</th>
+      <th class="sortable c" data-sort="distance_m">Dist (km)</th>
+      <th class="sortable c" data-sort="moving_time_s">Time</th>
+      <th class="sortable c" data-sort="elevation_gain_m">Elev (m)</th>
+      <th class="c">On map?</th>
       <th>Link</th>
-      <th>Actions</th>
+      <th class="c">Actions</th>
     </tr>
   </thead>
   <tbody></tbody>
 </table>
+<div id="toast" role="status"></div>
 
 <script>
 const state = { rows: [], sort: "date", asc: false, filter: "", src: "", excl: "" };
@@ -176,11 +187,12 @@ function render() {
       <td class="num">${kmStr}</td>
       <td class="num">${fmtTime(r.moving_time_s)}</td>
       <td class="num">${elevStr}</td>
-      <td>${r.reason ? esc(r.reason) : "Yes"}</td>
+      <td class="c">${r.reason ? esc(r.reason) : "Yes"}</td>
       <td><a href="${url}" target="_blank" rel="noopener">open ↗</a></td>
       <td class="actions">
         <button data-act="exclude">${r.excluded ? "include" : "exclude"}</button>
         ${reimport}
+        <button class="danger" data-act="delete">delete</button>
       </td>
     </tr>`;
   }).join("");
@@ -207,6 +219,15 @@ async function postJson(url, body) {
   return res.json();
 }
 
+let toastTimer;
+function toast(text) {
+  const t = document.getElementById("toast");
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 7000);
+}
+
 document.addEventListener("click", async (e) => {
   const btn = e.target.closest("button");
   if (!btn) return;
@@ -220,6 +241,16 @@ document.addEventListener("click", async (e) => {
     await postJson("api/exclude", { source, ids: [id], excluded: !row.excluded });
     row.excluded = !row.excluded;
     render();
+  } else if (act === "delete") {
+    const row = state.rows.find(r => r.id === id && r.source === source);
+    const label = `${row.name || row.type} (${fmtDate(row.date)})`;
+    if (!confirm(`Delete ${label}?\n\nIt is removed from the map and the records, and won't be imported again from ${source === "strava" ? "your Strava export" : "Garmin"}.\n\nChanged your mind later? Use Restore under Import test → Left out.`)) return;
+    btn.disabled = true;
+    const r = await postJson("api/delete", { source, id });
+    if (!r.ok) { btn.disabled = false; alert(r.error || "Could not delete it."); return; }
+    state.rows = state.rows.filter(x => x !== row);
+    render();
+    toast(`Deleted ${label}. It won't be imported again. Press Update now to redraw the map.`);
   } else if (act === "reimport") {
     if (!confirm(`Download this activity from Garmin again?`)) return;
     btn.disabled = true;

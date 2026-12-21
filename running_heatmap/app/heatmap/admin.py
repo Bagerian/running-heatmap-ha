@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from heatmap.config import LOCAL_ZONE
+from heatmap.config import DATA_ROOT
+from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
@@ -153,7 +155,7 @@ def list_activities(config: Config) -> list[dict]:
     store = RouteStore(config.route_dir())
     rows = _strava_rows(config.resolved_activities_dir(), store)
     rows += _garmin_rows(config.resolved_garmin_cache_dir(), store, strava_export.start_times(config))
-    rows = [r for r in rows if r["state"] != NO_GPS]
+    rows = [r for r in rows if r["state"] not in (NO_GPS, DELETED)]
     for r in rows:
         r["excluded"] = (
             r["id"] in excl_s if r["source"] == "strava" else r["id"] in excl_g
@@ -184,6 +186,50 @@ def set_excluded(config: Config, source: str, ids: list[str], excluded: bool) ->
     overrides[key] = sorted(current)
     _save_overrides(config.overrides_path(), overrides)
     return overrides
+
+
+# --------------------------------------------------------------------------- #
+# Delete and restore
+# --------------------------------------------------------------------------- #
+
+# Written when a Strava export has been read; without it the next update reads
+# the export again, which brings restored activities back.
+STRAVA_STAMP = DATA_ROOT / "strava_import.txt"
+
+
+def delete_activity(config: Config, source: str, activity_id: str) -> dict:
+    """Remove an activity for good. It is not imported again unless restored."""
+    store = RouteStore(config.route_dir())
+    row = next((r for r in list_activities(config) if r["source"] == source and r["id"] == activity_id), None)
+    if row is None:
+        return {"ok": False, "error": "That activity wasn't found. Reload the page and try again."}
+    if source == "garmin":
+        cache_dir = config.resolved_garmin_cache_dir()
+        garmin.forget(cache_dir, store, activity_id)
+        for path in (cache_dir / "activities").glob(f"{activity_id}.*"):
+            path.unlink(missing_ok=True)
+    info = {"source": source, "id": activity_id, "date": row["date"], "name": row["name"], "type": row["type"]}
+    store.delete(row["route"], info)
+    store.save()
+    set_excluded(config, source, [activity_id], excluded=False)
+    return {"ok": True}
+
+
+def deleted_activities(config: Config) -> list[dict]:
+    return sorted(RouteStore(config.route_dir()).deleted().values(), key=lambda d: d["date"], reverse=True)
+
+
+def restore_activity(config: Config, source: str, activity_id: str) -> dict:
+    """Undo a delete. The activity is imported again at the next update."""
+    store = RouteStore(config.route_dir())
+    name = next((n for n, d in store.deleted().items() if d["source"] == source and d["id"] == activity_id), None)
+    if name is None:
+        return {"ok": False, "error": "That activity isn't deleted."}
+    store.forget(name)
+    store.save()
+    if source == "strava":
+        STRAVA_STAMP.unlink(missing_ok=True)
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- #

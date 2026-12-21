@@ -215,6 +215,9 @@ def left_out(config: Config) -> list[dict]:
     for e in garmin_source.read_index(config.resolved_garmin_cache_dir()):
         if e.get("skip") or e["id"] in excluded:
             rows.append(_left(e["start_local"], e.get("name"), e.get("type"), "Garmin", bool(e.get("skip"))))
+    for d in store.deleted().values():
+        row = _left(d["date"], d["name"], d["type"], d["source"].title(), False)
+        rows.append(row | {"reason": "Deleted by you", "restore": {"source": d["source"], "id": d["id"]}})
     return sorted(rows, key=lambda r: r["date"], reverse=True)
 
 

@@ -88,6 +88,10 @@
   .bars .sub { font-size: 11px; color: #7a7a7a; }
   .bars .val { margin-left: auto; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .bars .bar { margin-top: 6px; }
+  .bars .delta { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
+  .bars .delta.faster { background: #14532d; color: #86efac; }
+  .bars .delta.slower, .bars .delta.same { background: #2a2a2a; color: #aaa; }
+  .bars .caption { font-size: 11px; color: #7a7a7a; margin-top: 14px; }
   .bars .peak { font-size: 11px; color: #8a8a8a; margin-top: 3px; text-align: right; font-variant-numeric: tabular-nums; }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .two > .full { grid-column: 1 / -1; }
@@ -196,13 +200,21 @@ function barEl(pct, colour) {
   if (colour) b.firstChild.style.background = colour;
   return b;
 }
-// A card of rows, each with a bar: [{ name, dot, sub, value, pct, colour, note }].
-function bars(title, rows) {
+// A card of rows, each with a bar: [{ name, dot, sub, value, delta, pct, colour, note }].
+function bars(title, rows, caption) {
   if (!rows.length) return null;
   return el("div", { class: "card bars" }, el("h3", {}, title), ...rows.map(r => el("div", { class: "item" },
     el("div", { class: "top" }, el("span", { class: "name" }, r.dot ? el("i", { style: `background:${r.dot}` }) : null, r.name),
-      el("span", { class: "sub" }, r.sub), el("span", { class: "val" }, r.value)),
-    barEl(r.pct, r.colour), r.note ? el("div", { class: "peak" }, r.note) : null)));
+      el("span", { class: "sub" }, r.sub), el("span", { class: "val" }, r.value),
+      r.delta ? el("span", { class: `delta ${r.delta.cls}` }, r.delta.text) : null),
+    barEl(r.pct, r.colour), r.note ? el("div", { class: "peak" }, r.note) : null)),
+    caption ? el("div", { class: "caption" }, caption) : null);
+}
+// Pace against the usual one: "−0:07" when faster, "+0:03" when slower.
+function paceDelta(pace, usual) {
+  const d = Math.round(pace - usual);
+  if (!usual || Math.abs(d) < 1) return { text: "usual", cls: "same" };
+  return { text: `${d < 0 ? "−" : "+"}${fmtTime(Math.abs(d))}`, cls: d < 0 ? "faster" : "slower" };
 }
 
 function speed(d) {
@@ -213,10 +225,10 @@ function speed(d) {
     podium("Fastest whole run (5 km or more)", s.fastest_pace.map(t => ({ value: fmtPace(t.pace),
       gap: fmtKm(t.km), note: fmtKm(t.km), activity: t }))),
     bars("Usual pace by run length", (() => {
-      const fastest = Math.min(...s.pace_by_length.map(b => b.pace));
+      const most = Math.max(...s.pace_by_length.map(b => b.runs));
       return s.pace_by_length.map(b => ({ name: b.to > 100 ? `${b.from}+ km` : `${b.from}–${b.to} km`, sub: plural(b.runs, "run"),
-        value: fmtPace(b.pace), pct: fastest / b.pace * 100, colour: "#e5b84b" }));
-    })()),
+        value: fmtPace(b.pace), delta: paceDelta(b.pace, s.usual_pace), pct: b.runs / most * 100, colour: "#8a6d2a" }));
+    })(), s.usual_pace ? `Your average pace: ${fmtPace(s.usual_pace)}. Bars show how many runs of each length.` : null),
     bars("Speed per activity type", (() => {
       const top = Math.max(...s.by_type.map(t => t.avg_kmh));
       return s.by_type.map(t => ({ name: t.type, dot: d.colours[t.type] || "#888", sub: plural(t.count, "activity", "activities"),
@@ -236,15 +248,16 @@ function fun(d) {
   };
   const month = m => new Date(m + "-15").toLocaleDateString(undefined, { year: "numeric", month: "long" });
 
-  // Big totals. Distances already covered become chips; the next one not reached yet gets a bar.
+  // Big totals. Distances already covered become chips; the ones not reached yet get a bar.
   const goals = [["marathon", "Marathon", 42.195], ["Poland, north to south", "Poland, north to south", 650],
     ["around the Earth", "Around the Earth", 40075], ["to the Moon", "To the Moon", 384400]].map(([short, name, km]) => [short, name, f.km_all / km]);
   const times = r => r.toLocaleString(undefined, { maximumFractionDigits: r >= 10 ? 0 : 1 });
-  const reached = goals.filter(([, , r]) => r >= 1), next = goals.find(([, , r]) => r < 1);
+  const reached = goals.filter(([, , r]) => r >= 1), ahead = goals.filter(([, , r]) => r < 1);
+  const pct = r => r >= 0.01 ? `${Math.round(r * 100)}%` : `${(r * 100).toFixed(r >= 0.001 ? 1 : 2)}%`;
   const journey = el("div", { class: "journey" },
     reached.length ? el("div", { class: "done" }, ...reached.map(([short, , r]) => el("span", {}, `✓ ${times(r)}× ${short}`))) : null,
-    next ? el("div", {}, el("div", { class: "name" }, el("span", {}, `Next: ${next[0]}`),
-      el("span", {}, `${next[2] >= 0.01 ? Math.round(next[2] * 100) : (next[2] * 100).toFixed(1)}%`)), barEl(next[2] * 100)) : null);
+    ...ahead.map(([short, , r], i) => el("div", {}, el("div", { class: "name" }, el("span", {}, i ? short[0].toUpperCase() + short.slice(1) : `Next: ${short}`),
+      el("span", {}, pct(r))), barEl(r * 100))));
   const everests = f.climb_m / 8849, whole = Math.floor(everests);
   const peaks = el("div", { class: "peaks" }, ...Array.from({ length: Math.min(whole, 12) }, () => icon("mountain", "#e5b84b", 22)),
     whole < 12 && everests % 1 >= 0.05 ? icon("mountain", "#5a4a20", 22) : null);
@@ -254,10 +267,10 @@ function fun(d) {
       el("div", { class: "big" }, fmtKm(f.km_all, 0), el("span", { class: "side" }, `runs ${fmtKm(f.km_runs, 0)}`)), journey),
     el("div", { class: "card" }, el("div", { class: "label" }, icon("mountain", "#e5b84b", 16), "Climbing"),
       el("div", { class: "big" }, `${Math.round(f.climb_m).toLocaleString()} m`), peaks,
-      el("div", { class: "extra" }, `${everests.toFixed(2)}× Mount Everest`)),
+      el("div", { class: "extra" }, `${everests.toFixed(2)}× Mount Everest`),
+      el("div", { class: "extra" }, `${(f.climb_m / 21900).toFixed(2)}× Olympus Mons, the tallest volcano on Mars`)),
     el("div", { class: "card" }, el("div", { class: "label" }, icon("trophy", "#e5b84b", 16), "Biggest month"),
-      el("div", { class: "big" }, fmtKm(f.biggest_months[0].km, 0)),
-      el("div", { class: "extra" }, month(f.biggest_months[0].month)),
+      el("div", { class: "big" }, fmtKm(f.biggest_months[0].km, 0), el("span", { class: "side" }, month(f.biggest_months[0].month))),
       el("div", {}, ...f.biggest_months.slice(1).map((m, i) => el("div", { class: "row3" },
         el("span", { class: "dot", style: `background:${["#c9ced6", "#cd8b5c"][i]}` }), el("span", { class: "v" }, fmtKm(m.km, 0)),
         el("span", { class: "m" }, month(m.month)))))));

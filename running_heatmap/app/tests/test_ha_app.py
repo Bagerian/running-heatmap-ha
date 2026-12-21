@@ -23,6 +23,7 @@ from heatmap import layer_panel
 from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
 from heatmap.config import Config
+from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
 from heatmap.route_store import OK
 from heatmap.route_store import read_route
@@ -378,6 +379,41 @@ class OptionsTests(unittest.TestCase):
             profiles = ha_options.build_config({"include_rides": True}).resolved_profiles()
             self.assertIn("Ride", profiles["all"])
             self.assertIn("rides", profiles)
+
+    def test_deleted_activity_is_not_read_again_until_restored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            row = _row(1, "8 gru 2025, 15:45:52", "Bieg", "1", "10520.3").replace("fit.gz", "gpx.gz")
+            with zipfile.ZipFile(root / "export_1.zip", "w") as zf:
+                zf.writestr("export/activities.csv", "\n".join([PL, row]))
+                zf.writestr("export/activities/1.gpx.gz", gzip.compress(_gpx()))
+            data = root / "data"
+            data.mkdir()
+            config = Config()
+            config.route_dir = lambda: data / "routes"
+            with (
+                patch.object(ha_options, "SHARE_DIR", root),
+                patch.object(ha_options, "SHARE_DIR_ALT", root),
+                patch.object(ha_options, "DATA_ROOT", data),
+                patch.object(ha_options, "STRAVA_DIR", data / "strava_export"),
+            ):
+                ha_options.import_strava_export(config)
+                store = RouteStore(data / "routes")
+                store.delete("s-1.gpx.gz", {"source": "strava", "id": "1", "date": "2025-12-08", "name": "", "type": "Run"})
+                store.save()
+                # Reading the whole export again leaves it deleted.
+                (data / "strava_import.txt").unlink()
+                ha_options.import_strava_export(config)
+                store = RouteStore(data / "routes")
+                self.assertEqual(store.state("s-1.gpx.gz"), DELETED)
+                self.assertFalse(store.path("s-1.gpx.gz").exists())
+                self.assertEqual(list(store.deleted().values())[0]["id"], "1")
+                # Restored: read again at the next update.
+                store.forget("s-1.gpx.gz")
+                store.save()
+                (data / "strava_import.txt").unlink()
+                ha_options.import_strava_export(config)
+                self.assertEqual(RouteStore(data / "routes").state("s-1.gpx.gz"), OK)
 
     def test_strava_zip_keeps_only_routes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
