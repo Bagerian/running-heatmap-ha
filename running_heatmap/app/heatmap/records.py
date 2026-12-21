@@ -77,6 +77,7 @@ def build(config: Config) -> dict:
     recent_runs = [a for a in recent if a["run"]]
     return {
         "records_from": config.records_from,
+        "new_days": config.new_record_days,
         "count": len(acts),
         "runs": len(runs),
         "without_times": sum(1 for a in recent_runs if not a["stats"].get("best")),

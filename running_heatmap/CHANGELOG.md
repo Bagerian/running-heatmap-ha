@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.0
+
+- New option **New record for (days)** on the Configuration tab: how long a record is marked as new on the Records page. 0 turns the marking off. Default 14.
+
 ## 2.9.2
 
 - Records: a new best is now marked by a green trophy with "NEW" and a green "3 days ago" next to its date, instead of the ribbon.

@@ -100,6 +100,8 @@ class Config:
     # Records and speed stats only use runs from this month on ("2026-05").
     # Older recordings may be too inaccurate. Empty = all.
     records_from: str = ""
+    # Records set in the last this many days are marked as new. 0 = never.
+    new_record_days: int = 14
 
     # --- Geographic filter --------------------------------------------------
     # Manual home center. None = auto-detected from densest start-point cluster.

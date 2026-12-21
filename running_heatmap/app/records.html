@@ -171,9 +171,9 @@ const TROPHY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stro
 
 // A ranked card: the best result big and gold on top, places 2–5 below with how far behind the best they are.
 // items: [{ value, gap, note, activity }]; note is shown next to the best result's date.
-// A result set in the last NEW_DAYS days is marked as new.
-const NEW_DAYS = 14;
-const isNew = a => Date.now() - new Date(a.date.length > 10 ? a.date : a.date + "T12:00") < NEW_DAYS * 86400e3;
+// A result set in the last NEW_DAYS days is marked as new; the app's options set it.
+let NEW_DAYS = 14;
+const isNew = a => NEW_DAYS > 0 && Date.now() - new Date(a.date.length > 10 ? a.date : a.date + "T12:00") < NEW_DAYS * 86400e3;
 const daysAgo = date => {
   const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(date.slice(0, 10) + "T00:00").getTime()) / 86400e3);
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
@@ -389,6 +389,7 @@ function drawCharts(d) {
 
 async function load() {
   const d = await (await fetch("api/records")).json();
+  if (Number.isInteger(d.new_days)) NEW_DAYS = d.new_days;
   if (d.error) { $("main").replaceChildren(el("p", { class: "note" }, `Could not work out the records: ${d.error}`)); return; }
   if (d.without_times) $("note").replaceChildren(el("p", { class: "note" },
     `${d.without_times} of ${d.runs} runs have no times yet, so they are not in the records. Keep the Strava ZIP in the share/running-heatmap folder and press Update now. If they still show up here afterwards, their files have no times in them.`));
