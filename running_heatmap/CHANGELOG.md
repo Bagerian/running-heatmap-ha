@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.2
+
+- Records: a new best is now marked by a green trophy with "NEW" and a green "3 days ago" next to its date, instead of the ribbon.
+
 ## 2.9.1
 
 - Climbing: a red volcano for each time you've climbed the height of Olympus Mons, with a dim one for the part-way climb. The Olympus Mons line turns red once you've passed it.
