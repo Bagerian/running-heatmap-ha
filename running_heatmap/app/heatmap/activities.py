@@ -194,8 +194,10 @@ def load_all(config: Config) -> tuple[pd.DataFrame, float | None, float | None]:
     )
 
     df = _merge(df_strava, df_garmin)
-    df = df[df["start_lat"].notna() & (df["gps_spread_m"] >= config.gps_spread_min_m)].copy()
-    log.info("After removing no-GPS / indoor: %d", len(df))
+    # Routes under 200 m were already left out when they were stored, unless
+    # the user included them, so only activities without a start remain here.
+    df = df[df["start_lat"].notna()].copy()
+    log.info("With GPS: %d", len(df))
 
     home_lat, home_lon = _resolve_home(df, config)
     return df, home_lat, home_lon

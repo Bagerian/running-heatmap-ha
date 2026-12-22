@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.11.1
+
+- Fix: short routes you included now really show on the map. An older 200 m filter, inherited from the original project, was still dropping them when the map was drawn.
+
 ## 2.11.0
 
 - Routes that cover less than 200 m are now labelled "Too short (under 200 m)" instead of "No GPS". They are still left off the map, but you can tick them under Import test → Left out and press **Include selected**.

@@ -16,6 +16,7 @@ import httpx
 import pandas as pd
 
 import ha_options
+from heatmap import activities
 from heatmap import admin
 from heatmap import effort_stats
 from heatmap import import_check
@@ -156,6 +157,9 @@ class GarminTests(unittest.TestCase):
         self.assertEqual([(r["reason"], r["include"]) for r in rows], [("Too short (under 200 m)", "g-1002")])
         self.assertEqual(admin.include_short(self._config(), ["g-1002"]), {"ok": True, "included": 1})
         self.assertEqual(RouteStore(self.dir / "routes").state("g-1002"), OK)
+        # And it reaches the map: nothing further down drops small routes.
+        df, _, _ = activities.load_all(self._config())
+        self.assertIn("garmin-1002", set(df["activity_id"]))
 
     def test_old_no_gps_decisions_are_checked_once_more(self) -> None:
         # As left by 2.10: a short walk stored as "no GPS" and skipped.

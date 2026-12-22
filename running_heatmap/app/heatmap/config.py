@@ -116,9 +116,6 @@ class Config:
     # Useful to cap the output extent. None = no clipping.
     track_clip_radius_km: float | None = None
 
-    # --- Treadmill / indoor filter ------------------------------------------
-    gps_spread_min_m: float = 200.0
-
     # --- Tile pyramid -------------------------------------------------------
     # Zoom range to pre-render. Lower z = world view, higher z = street level.
     # z=5  ≈ 5 km/px   (sub-continent, multi-city)

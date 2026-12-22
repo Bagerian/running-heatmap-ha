@@ -94,7 +94,6 @@ def _profile_type_values(types: list[str]) -> set[str]:
 _FINGERPRINT_CONFIG_FIELDS = (
     "date_from",
     "date_to",
-    "gps_spread_min_m",
     "radius_km",
     "track_clip_radius_km",
     "home_lat",
