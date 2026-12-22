@@ -53,6 +53,8 @@ Open the heatmap and select **Activities**.
 
 Press **Update now** afterwards to redraw the map.
 
+Routes that cover less than 200 m are left out as well, because they are usually indoor sessions where the GPS wandered. They are listed under **Import test → Left out** as "Too short (under 200 m)". To show a real one, such as a very short walk, tick it and press **Include selected**, then **Update now**.
+
 Deleted by mistake? Open **Import test**, find it under **Left out** and press **Restore**, then **Update now**. A Strava activity can only come back while your Strava export ZIP is in the share folder.
 
 ## If something goes wrong

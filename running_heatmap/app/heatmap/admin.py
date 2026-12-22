@@ -16,6 +16,7 @@ from heatmap.config import LOCAL_ZONE
 from heatmap.config import DATA_ROOT
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
+from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
 from heatmap.sources import garmin
@@ -155,7 +156,7 @@ def list_activities(config: Config) -> list[dict]:
     store = RouteStore(config.route_dir())
     rows = _strava_rows(config.resolved_activities_dir(), store)
     rows += _garmin_rows(config.resolved_garmin_cache_dir(), store, strava_export.start_times(config))
-    rows = [r for r in rows if r["state"] not in (NO_GPS, DELETED)]
+    rows = [r for r in rows if r["state"] not in (NO_GPS, SHORT, DELETED)]
     for r in rows:
         r["excluded"] = (
             r["id"] in excl_s if r["source"] == "strava" else r["id"] in excl_g
@@ -217,6 +218,14 @@ def delete_activity(config: Config, source: str, activity_id: str) -> dict:
 
 def deleted_activities(config: Config) -> list[dict]:
     return sorted(RouteStore(config.route_dir()).deleted().values(), key=lambda d: d["date"], reverse=True)
+
+
+def include_short(config: Config, routes: list[str]) -> dict:
+    """Put routes that were left out for being too short on the map."""
+    store = RouteStore(config.route_dir())
+    done = sum(store.include(name) for name in routes)
+    store.save()
+    return {"ok": True, "included": done}
 
 
 def restore_activity(config: Config, source: str, activity_id: str) -> dict:

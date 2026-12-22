@@ -19,6 +19,7 @@ import httpx
 
 from heatmap.parsers import read_track
 from heatmap.route_store import NO_GPS
+from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
 from heatmap.sources import garmin as garmin_source
@@ -103,6 +104,8 @@ def _explain(raw: list[dict], config: Config, strava: object, first: date) -> li
             result = "Excluded by you"
         elif garmin_source.in_strava(e, strava):
             result = "Already in your Strava export"
+        elif state == SHORT:
+            result = SHORT_TEXT
         elif state == NO_GPS or index.get(e["id"], {}).get("skip") or garmin_source.has_no_gps(a):
             result = "No GPS, left out"
         elif shown and e["type"] not in shown:
@@ -185,7 +188,9 @@ def strava(config: Config) -> list[str]:
     lines.append(f"✓ {len(df)} activities with a file in the export")
     lines.append(f"✓ {states[OK]} with GPS, kept as routes")
     lines.append(f"✓ {states[NO_GPS]} without GPS, left out")
-    other = len(df) - states[OK] - states[NO_GPS]
+    if states[SHORT]:
+        lines.append(f"✓ {states[SHORT]} too short to map (under 200 m), left out")
+    other = len(df) - states[OK] - states[NO_GPS] - states[SHORT]
     if other:
         lines.append(f"✗ {other} not read: {waiting} files could not be read")
     with_gps = df[[store.state(strava_export.route_name(f)) == OK for f in df["Filename"]]]
@@ -197,7 +202,7 @@ def strava(config: Config) -> list[str]:
 
 
 def left_out(config: Config) -> list[dict]:
-    """Activities that aren't on the map because they have no GPS or are excluded."""
+    """Activities that aren't on the map: no GPS, too short, excluded or deleted."""
     store = RouteStore(config.route_dir())
     rows = []
     excluded = set(config.all_excluded_strava_ids())
@@ -208,17 +213,31 @@ def left_out(config: Config) -> list[dict]:
         except Exception:  # noqa: BLE001
             df = None
         for _, r in (df.iterrows() if df is not None else []):
-            no_gps = store.state(strava_export.route_name(r["Filename"])) == NO_GPS
-            if no_gps or str(r["Activity ID"]) in excluded:
-                rows.append(_left(r["Activity Date"], r["Activity Name"], r["Activity Type"], "Strava", no_gps))
+            name = strava_export.route_name(r["Filename"])
+            state = store.state(name)
+            if state == SHORT:
+                rows.append(_short(_left(r["Activity Date"], r["Activity Name"], r["Activity Type"], "Strava", False), name))
+            elif state == NO_GPS or str(r["Activity ID"]) in excluded:
+                rows.append(_left(r["Activity Date"], r["Activity Name"], r["Activity Type"], "Strava", state == NO_GPS))
     excluded = set(config.all_excluded_garmin_ids())
     for e in garmin_source.read_index(config.resolved_garmin_cache_dir()):
-        if e.get("skip") or e["id"] in excluded:
+        name = garmin_source.route_name(e["id"])
+        if store.state(name) == SHORT:
+            rows.append(_short(_left(e["start_local"], e.get("name"), e.get("type"), "Garmin", False), name))
+        elif e.get("skip") or e["id"] in excluded:
             rows.append(_left(e["start_local"], e.get("name"), e.get("type"), "Garmin", bool(e.get("skip"))))
     for d in store.deleted().values():
         row = _left(d["date"], d["name"], d["type"], d["source"].title(), False)
         rows.append(row | {"reason": "Deleted by you", "restore": {"source": d["source"], "id": d["id"]}})
     return sorted(rows, key=lambda r: r["date"], reverse=True)
+
+
+SHORT_TEXT = "Too short (under 200 m)"
+
+
+def _short(row: dict, route: str) -> dict:
+    """A route the user can include, though it is small."""
+    return row | {"reason": SHORT_TEXT, "include": route}
 
 
 def _left(when: object, name: object, kind: object, source: str, no_gps: bool) -> dict:  # noqa: FBT001

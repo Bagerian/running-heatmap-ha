@@ -26,6 +26,7 @@ from heatmap import import_check
 from heatmap import records
 from heatmap.admin import count_without_gps
 from heatmap.admin import delete_activity
+from heatmap.admin import include_short
 from heatmap.admin import list_activities
 from heatmap.admin import reimport_garmin
 from heatmap.admin import restore_activity
@@ -281,6 +282,8 @@ class Handler(HeatmapHandler):
             self._send_json({"ok": True})
         elif path == "/api/reimport":
             self._reimport(str(body.get("id") or ""))
+        elif path == "/api/include":
+            self._include(body.get("routes"))
         elif path in ("/api/delete", "/api/restore"):
             self._delete_or_restore(path == "/api/delete", str(body.get("source") or ""), str(body.get("id") or ""))
         else:
@@ -297,6 +300,23 @@ class Handler(HeatmapHandler):
             self._send_json(reimport_garmin(config, activity_id))
         except Exception as err:
             log.exception("Re-import failed")
+            self._send_json({"ok": False, "error": str(err)})
+        finally:
+            updater.lock.release()
+
+    def _include(self, routes: object) -> None:
+        if not isinstance(routes, list) or not routes or not all(
+            isinstance(r, str) and re.fullmatch(r"[sg]-[\w.\-]+", r) for r in routes
+        ):
+            self._send_json({"ok": False, "error": "bad request"}, 400)
+            return
+        if not updater.lock.acquire(blocking=False):
+            self._send_json({"ok": False, "error": "An update is running. Try again when it has finished."})
+            return
+        try:
+            self._send_json(include_short(config, routes))
+        except Exception as err:
+            log.exception("Include failed")
             self._send_json({"ok": False, "error": str(err)})
         finally:
             updater.lock.release()

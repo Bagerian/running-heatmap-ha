@@ -39,11 +39,36 @@
 
 <h2>Left out</h2>
 <p id="left-note">Activities without GPS, and ones you excluded or deleted on the Activities page.</p>
+<div id="include" hidden>
+  <p>Routes under 200 m are usually indoor sessions where the GPS wandered. Tick the real ones to show them on the map.</p>
+  <p><button id="include-btn" disabled>Include selected</button> <span id="include-msg"></span></p>
+</div>
 <div class="wrap"><table id="left">
-  <thead><tr><th>Date</th><th>Source</th><th>Name</th><th>Type</th><th>Why</th><th></th></tr></thead><tbody></tbody>
+  <thead><tr><th></th><th>Date</th><th>Source</th><th>Name</th><th>Type</th><th>Why</th><th></th></tr></thead><tbody></tbody>
 </table></div>
 
 <script>
+function updateInclude() {
+  const n = document.querySelectorAll('#left input[type="checkbox"]:checked').length;
+  const btn = document.getElementById("include-btn");
+  btn.disabled = !n;
+  btn.textContent = n > 1 ? `Include ${n} selected` : "Include selected";
+}
+async function includeSelected() {
+  const boxes = [...document.querySelectorAll('#left input[type="checkbox"]:checked')];
+  const btn = document.getElementById("include-btn"), msg = document.getElementById("include-msg");
+  btn.disabled = true;
+  const res = await (await fetch("api/include", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ routes: boxes.map(b => b.value) }) })).json();
+  if (!res.ok) { msg.textContent = res.error || "Could not include them."; updateInclude(); return; }
+  for (const b of boxes) {
+    const tr = b.closest("tr");
+    tr.cells[5].textContent = "Included: press Update now to show it on the map";
+    b.remove();
+  }
+  msg.textContent = `${res.included} included. Press Update now to redraw the map.`;
+  updateInclude();
+}
 const $ = id => document.getElementById(id);
 let years = [], strava = { lines: [], left_out: [] }, garmin = { lines: [], rows: [] };
 
@@ -81,6 +106,19 @@ async function loadStrava() {
   $("strava").textContent = strava.lines.join("\n");
   fill($("left"), strava.left_out, ["date", "source", "name", "type", "reason"]);
   [...$("left").tBodies[0].rows].forEach((tr, i) => {
+    const r = strava.left_out[i], tick = tr.insertCell(0);
+    if (r.include) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = r.include;
+      box.title = "Tick to include it on the map";
+      box.onchange = updateInclude;
+      tick.append(box);
+    }
+  });
+  $("include").hidden = !strava.left_out.some(r => r.include);
+  updateInclude();
+  [...$("left").tBodies[0].rows].forEach((tr, i) => {
     const r = strava.left_out[i], cell = tr.insertCell();
     if (!r.restore) return;
     const b = document.createElement("button");
@@ -90,16 +128,16 @@ async function loadStrava() {
       b.disabled = true;
       const res = await (await fetch("api/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r.restore) })).json();
       if (!res.ok) { b.disabled = false; alert(res.error || "Could not restore it."); return; }
-      tr.cells[4].textContent = "Restored: press Update now to import it again";
+      tr.cells[5].textContent = "Restored: press Update now to import it again";
       b.remove();
     };
     cell.append(b);
   });
-  $("left-note").textContent = `${strava.left_out.length} activities: without GPS, excluded or deleted by you on the Activities page.`;
+  $("left-note").textContent = `${strava.left_out.length} activities: without GPS, too short to map, or excluded or deleted by you on the Activities page.`;
   $("strava-run").disabled = false;
 }
 
-const LEFT_OUT = ["No GPS, left out", "Excluded by you"];
+const LEFT_OUT = ["No GPS, left out", "Excluded by you", "Too short (under 200 m)"];
 
 async function pollGarmin(onLoad = false) {
   const s = garmin = await (await fetch("api/garmin-test")).json();
@@ -125,6 +163,7 @@ $("garmin-run").onclick = async () => {
 loadYears();
 loadStrava();
 pollGarmin(true);
+  document.getElementById("include-btn").onclick = includeSelected;
 </script>
 </body>
 </html>

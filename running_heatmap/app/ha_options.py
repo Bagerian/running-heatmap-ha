@@ -21,6 +21,7 @@ from heatmap.config import Config
 from heatmap.config import DATA_ROOT
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
+from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
 from heatmap.sources.strava_csv import read_activities
@@ -120,8 +121,19 @@ def import_strava_export(config: Config) -> None:
     """Take over the newest Strava export from the share folder, once."""
     store = RouteStore(config.route_dir())
     newest = _newest_export()
+    recheck = DATA_ROOT / "recheck_short.done"
+    if newest is not None and not recheck.exists():
+        # Before 2.11.0 routes under 200 m were stored as "no GPS". Read those
+        # again from the ZIP, so the short ones can be told apart and included.
+        for name in store.names():
+            if name.startswith("s-") and store.state(name) == NO_GPS:
+                store.forget(name)
+        store.save()
+        (DATA_ROOT / "strava_import.txt").unlink(missing_ok=True)
     if newest is not None and not _take_over(*newest, store):
         return
+    if newest is not None:
+        recheck.touch()
     if not (STRAVA_DIR / "activities.csv").exists():
         return
 
@@ -192,7 +204,7 @@ def _unzip(src: Path, dest: Path, store: RouteStore) -> str | None:
                 # Only the bare file name is used, so nothing can land elsewhere.
                 target = dest / "activities" / Path(name).name
                 state = store.state(route_name(target.name))
-                if state in (NO_GPS, DELETED) or (state == OK and store.stats(route_name(target.name))):
+                if state in (NO_GPS, SHORT, DELETED) or (state == OK and store.stats(route_name(target.name))):
                     continue
                 with zf.open(name) as fin, target.open("wb") as fout:
                     shutil.copyfileobj(fin, fout)

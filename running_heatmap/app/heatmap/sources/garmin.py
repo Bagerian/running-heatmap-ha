@@ -298,11 +298,18 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
     raw_dir = cache_dir / "activities"
     raw_dir.mkdir(parents=True, exist_ok=True)
     index = {e["id"]: e for e in read_index(cache_dir)}
-
     first, further_back = start_date(cache_dir, strava_starts)
+    # Before 2.11.0 routes under 200 m were stored as "no GPS". Look at every
+    # left-out activity again, once, so the short ones can be included.
+    recheck = not _read_json(cache_dir / "state.json", {}).get("recheck_short")
+    if recheck:
+        for e in [e for e in index.values() if e.get("skip")]:
+            del index[e["id"]]
+            if store.state(route_name(e["id"])) == NO_GPS:
+                store.forget(route_name(e["id"]))
     since = first
     # Older activities whose stats are missing need the full listing too.
-    if index and not further_back and not os.environ.get("HEATMAP_FULL_SYNC") and not store.needs_stats("g-"):
+    if index and not further_back and not recheck and not os.environ.get("HEATMAP_FULL_SYNC") and not store.needs_stats("g-"):
         newest = max(date.fromisoformat(e["start_local"][:10]) for e in index.values())
         since = max(first, newest - timedelta(days=OVERLAP_DAYS))
 
@@ -353,7 +360,7 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
             store.save()
             _write_json(cache_dir / "index.json", list(index.values()))
 
-    _write_json(cache_dir / "state.json", {"since": first.isoformat()})
+    _write_json(cache_dir / "state.json", {"since": first.isoformat(), "recheck_short": True})
     log.info("Garmin: added %d new activities, %d could not be downloaded", n_new, len(failed))
     return n_new
 

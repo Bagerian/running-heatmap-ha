@@ -22,15 +22,17 @@ from heatmap.parsers import read_track
 
 log = logging.getLogger(__name__)
 
-# Routes smaller than this are indoor sessions with GPS jitter.
+# Routes smaller than this are usually indoor sessions with GPS jitter. They
+# are kept but left off the map, and the user can include them one by one.
 MIN_EXTENT_M = 200.0
 
-OK, NO_GPS, UNREADABLE, DELETED = "ok", "no_gps", "unreadable", "deleted"
+OK, NO_GPS, SHORT, UNREADABLE, DELETED = "ok", "no_gps", "short", "unreadable", "deleted"
 
 
 class RouteStore:
-    """Index: name → [start lat, start lon, extent in m], [] without GPS, or
-    {"deleted": {date, name, type}} for one the user deleted."""
+    """Index: name → [start lat, start lon, extent in m], [] without GPS,
+    {"short": [...]} for a route too small to show unless the user includes it,
+    or {"deleted": {date, name, type}} for one the user deleted."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -48,12 +50,14 @@ class RouteStore:
         return self.folder / f"{name}.route"
 
     def state(self, name: str) -> str | None:
-        """OK, NO_GPS, DELETED, or None when the activity hasn't been read yet."""
+        """OK, NO_GPS, SHORT, DELETED, or None when the activity hasn't been read yet."""
         meta = self._index.get(name)
         if meta is None:
             return None
         if isinstance(meta, dict):
-            return DELETED
+            if "short" not in meta:
+                return DELETED
+            return SHORT if self.path(name).exists() else None
         if not meta:
             return NO_GPS
         return OK if self.path(name).exists() else None
@@ -79,7 +83,9 @@ class RouteStore:
         except Exception as err:  # noqa: BLE001
             log.warning("%s could not be read: %s", raw.name, err)
             return UNREADABLE
-        self._index[name] = meta = _meta(points)
+        meta = _meta(points)
+        short = bool(meta) and meta[2] < MIN_EXTENT_M
+        self._index[name] = {"short": meta} if short else meta
         if meta:
             self.folder.mkdir(parents=True, exist_ok=True)
             tmp = self.path(name).with_suffix(".tmp")
@@ -93,11 +99,22 @@ class RouteStore:
             self.save()
         if delete:
             raw.unlink(missing_ok=True)
-        return OK if meta else NO_GPS
+        return SHORT if short else OK if meta else NO_GPS
 
     def needs_stats(self, prefix: str) -> int:
         """How many stored routes of a source still lack their stats."""
         return sum(1 for n in self._index if n.startswith(prefix) and self.state(n) == OK and not self.stats(n))
+
+    def include(self, name: str) -> bool:
+        """Put a route that was too short on the map after all."""
+        if self.state(name) != SHORT:
+            return False
+        self._index[name] = self._index[name]["short"]
+        return True
+
+    def short(self) -> list[str]:
+        """Names of the routes left out for being too short."""
+        return [n for n in self._index if self.state(n) == SHORT]
 
     def delete(self, name: str, info: dict) -> None:
         """Drop the route for good: it is never read or downloaded again."""
@@ -106,7 +123,7 @@ class RouteStore:
 
     def deleted(self) -> dict[str, dict]:
         """Name → {date, name, type} of every activity the user deleted."""
-        return {n: m["deleted"] for n, m in self._index.items() if isinstance(m, dict)}
+        return {n: m["deleted"] for n, m in self._index.items() if isinstance(m, dict) and "deleted" in m}
 
     def forget(self, name: str) -> None:
         self._index.pop(name, None)
@@ -130,8 +147,6 @@ def _meta(points: list[list]) -> list[float]:
     lats, lons = [p[0] for p in points], [p[1] for p in points]
     mid = math.radians((min(lats) + max(lats)) / 2)
     extent = max(max(lats) - min(lats), (max(lons) - min(lons)) * math.cos(mid)) * 111_000
-    if extent < MIN_EXTENT_M:
-        return []
     return [round(lats[0], 6), round(lons[0], 6), round(extent)]
 
 

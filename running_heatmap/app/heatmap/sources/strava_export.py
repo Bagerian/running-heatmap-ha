@@ -13,6 +13,7 @@ import pandas as pd
 
 from heatmap.route_store import DELETED
 from heatmap.route_store import OK
+from heatmap.route_store import SHORT
 from heatmap.route_store import RouteStore
 from heatmap.sources import CANONICAL_COLS
 from heatmap.sources.strava_csv import read_activities
@@ -54,7 +55,7 @@ def _empty() -> pd.DataFrame:
 
 def start_times(config: Config) -> pd.Series | None:
     """Start times of activities with GPS in the export, to spot the same ones
-    from Garmin. Deleted ones count too, so their Garmin copy stays out as well.
+    from Garmin. Deleted and too-short ones count too, so their Garmin copy stays out as well.
     None when there is no readable export.
     """
     strava_dir = config.resolved_activities_dir()
@@ -63,7 +64,7 @@ def start_times(config: Config) -> pd.Series | None:
     try:
         df = read_activities(strava_dir)
         store = RouteStore(config.route_dir())
-        return df.loc[[store.state(route_name(f)) in (OK, DELETED) for f in df["Filename"]], "Activity Date"]
+        return df.loc[[store.state(route_name(f)) in (OK, SHORT, DELETED) for f in df["Filename"]], "Activity Date"]
     except Exception as err:  # noqa: BLE001
         log.warning("Strava export not readable: %s", err)
         return None

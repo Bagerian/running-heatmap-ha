@@ -16,6 +16,7 @@ import httpx
 import pandas as pd
 
 import ha_options
+from heatmap import admin
 from heatmap import effort_stats
 from heatmap import import_check
 from heatmap import records
@@ -25,6 +26,7 @@ from heatmap.admin import list_activities
 from heatmap.config import Config
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
+from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import read_route
 from heatmap.route_store import RouteStore
@@ -61,8 +63,9 @@ class FakeGarmin:
         indoor: set[int] = frozenset(),
         page: int = 20,
         refused: set[int] = frozenset(),
+        short: set[int] = frozenset(),
     ) -> None:
-        self.refused = refused
+        self.refused, self.short = refused, short
         self.days_ago, self.no_file, self.status, self.indoor, self.page = days_ago, no_file, status, indoor, page
         self.downloads: list[str] = []
         self.since: list[str] = []
@@ -91,7 +94,7 @@ class FakeGarmin:
         if number in self.refused:
             return httpx.Response(406)
         return httpx.Response(404) if number in self.no_file else httpx.Response(
-            200, content=_garmin_zip(0 if number in self.indoor else 0.01)
+            200, content=_garmin_zip(0 if number in self.indoor else 0.0015 if number in self.short else 0.01)
         )
 
     @staticmethod
@@ -142,6 +145,28 @@ class GarminTests(unittest.TestCase):
 
     def test_small_pages_lose_nothing(self) -> None:
         self.assertEqual(self._sync(FakeGarmin(list(range(25)), page=7)), 25)
+
+    def test_short_route_is_kept_off_the_map_until_included(self) -> None:
+        server = FakeGarmin([1, 2], short={1002})
+        self.assertEqual(self._sync(server), 1)
+        self.assertEqual(self.store.state("g-1002"), SHORT)
+        self.assertEqual(self._sync(server), 0)
+        self.assertEqual(server.downloads.count("1002"), 1)
+        rows = import_check.left_out(self._config())
+        self.assertEqual([(r["reason"], r["include"]) for r in rows], [("Too short (under 200 m)", "g-1002")])
+        self.assertEqual(admin.include_short(self._config(), ["g-1002"]), {"ok": True, "included": 1})
+        self.assertEqual(RouteStore(self.dir / "routes").state("g-1002"), OK)
+
+    def test_old_no_gps_decisions_are_checked_once_more(self) -> None:
+        # As left by 2.10: a short walk stored as "no GPS" and skipped.
+        garmin._write_json(self.dir / "index.json", [{"id": "1002", "start_local": "2026-12-21 12:27:00", "name": "Walk", "type": "Run", "skip": True}])
+        garmin._write_json(self.dir / "state.json", {"since": "2000-01-01"})
+        self.store._index["g-1002"] = []
+        server = FakeGarmin([2], short={1002})
+        self._sync(server)
+        self.assertEqual(self.store.state("g-1002"), SHORT)
+        self._sync(server)
+        self.assertEqual(server.downloads.count("1002"), 1)
 
     def test_indoor_activity_is_remembered_but_not_stored(self) -> None:
         server = FakeGarmin([1, 2, 3], indoor={1002})

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.0
+
+- Routes that cover less than 200 m are now labelled "Too short (under 200 m)" instead of "No GPS". They are still left off the map, but you can tick them under Import test → Left out and press **Include selected**.
+- After this update, activities earlier marked "No GPS" are checked once more, so the short ones can be told apart. Garmin activities are downloaded again; Strava ones are read again from the ZIP if it is in the share folder.
+
 ## 2.10.0
 
 - New option **New record for (days)** on the Configuration tab: how long a record is marked as new on the Records page. 0 turns the marking off. Default 14.
