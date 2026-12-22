@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.12.1
+
+- Too short is now judged by length too: a route is only left out when it stays within 200 m and is under 400 m long, or stays within 100 m. Walks that go up the road and back are no longer left out. Routes already left out as too short are checked again at the next update.
+
 ## 2.12.0
 
 - Import test: new look. Three cards at the top: On the map (a total and a bar per year), Strava export and Garmin, each with its numbers and its button. The Garmin test result opens below them.

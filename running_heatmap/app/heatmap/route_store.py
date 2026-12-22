@@ -22,9 +22,14 @@ from heatmap.parsers import read_track
 
 log = logging.getLogger(__name__)
 
-# Routes smaller than this are usually indoor sessions with GPS jitter. They
-# are kept but left off the map, and the user can include them one by one.
+# A route is too short when it stays within MIN_EXTENT_M and is shorter than
+# MIN_PATH_M, or stays within JITTER_M however long it is: usually an indoor
+# session where the GPS wandered. Such routes are kept but left off the map,
+# and the user can include them one by one. The path length lets a real walk
+# that went there and back through.
 MIN_EXTENT_M = 200.0
+MIN_PATH_M = 400.0
+JITTER_M = 100.0
 
 OK, NO_GPS, SHORT, UNREADABLE, DELETED = "ok", "no_gps", "short", "unreadable", "deleted"
 
@@ -84,7 +89,7 @@ class RouteStore:
             log.warning("%s could not be read: %s", raw.name, err)
             return UNREADABLE
         meta = _meta(points)
-        short = bool(meta) and meta[2] < MIN_EXTENT_M
+        short = bool(meta) and _too_short(points, meta[2])
         self._index[name] = {"short": meta} if short else meta
         if meta:
             self.folder.mkdir(parents=True, exist_ok=True)
@@ -111,6 +116,19 @@ class RouteStore:
             return False
         self._index[name] = self._index[name]["short"]
         return True
+
+    def recheck_short(self) -> int:
+        """Look at the routes left out as too short again, after the rule changed."""
+        freed = 0
+        for name in self.short():
+            meta = self._index[name]["short"]
+            points = read_route(self.path(name))
+            if points and not _too_short(points, meta[2]):
+                self._index[name] = meta
+                freed += 1
+        if freed:
+            log.info("%d routes are no longer too short", freed)
+        return freed
 
     def short(self) -> list[str]:
         """Names of the routes left out for being too short."""
@@ -148,6 +166,20 @@ def _meta(points: list[list]) -> list[float]:
     mid = math.radians((min(lats) + max(lats)) / 2)
     extent = max(max(lats) - min(lats), (max(lons) - min(lons)) * math.cos(mid)) * 111_000
     return [round(lats[0], 6), round(lons[0], 6), round(extent)]
+
+
+def _too_short(points: list[list], extent: float) -> bool:
+    return extent < JITTER_M or (extent < MIN_EXTENT_M and _path_m(points) < MIN_PATH_M)
+
+
+def _path_m(points: list[list]) -> float:
+    """Length of the route in metres."""
+    if len(points) < 2:  # noqa: PLR2004
+        return 0.0
+    p = np.radians(np.array([[q[0], q[1]] for q in points], dtype=float))
+    dlat = np.diff(p[:, 0])
+    dlon = np.diff(p[:, 1]) * np.cos((p[1:, 0] + p[:-1, 0]) / 2)
+    return float(np.hypot(dlat, dlon).sum() * 6_371_000)
 
 
 def _pack(points: list[list]) -> bytes:

@@ -120,6 +120,8 @@ def strava_note() -> str:
 def import_strava_export(config: Config) -> None:
     """Take over the newest Strava export from the share folder, once."""
     store = RouteStore(config.route_dir())
+    if store.recheck_short():
+        store.save()
     newest = _newest_export()
     recheck = DATA_ROOT / "recheck_short.done"
     if newest is not None and not recheck.exists():

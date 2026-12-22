@@ -194,7 +194,7 @@ def load_all(config: Config) -> tuple[pd.DataFrame, float | None, float | None]:
     )
 
     df = _merge(df_strava, df_garmin)
-    # Routes under 200 m were already left out when they were stored, unless
+    # Routes too short to map were already left out when they were stored, unless
     # the user included them, so only activities without a start remain here.
     df = df[df["start_lat"].notna()].copy()
     log.info("With GPS: %d", len(df))

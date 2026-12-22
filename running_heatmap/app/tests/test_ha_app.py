@@ -114,6 +114,46 @@ class FakeGarmin:
         }
 
 
+class ShortRouteTests(unittest.TestCase):
+    """Small routes are left out, but a real walk there and back is not."""
+
+    @staticmethod
+    def _walk(*legs: tuple[float, float], step: float = 0.00005) -> list[list[float]]:
+        # Points every ~5 m along straight legs, starting near Grabów.
+        points, lat, lon = [[51.5, 18.1]], 51.5, 18.1
+        for dlat, dlon in legs:
+            n = max(1, round(max(abs(dlat), abs(dlon)) / step))
+            for _ in range(n):
+                lat, lon = lat + dlat / n, lon + dlon / n
+                points.append([lat, lon])
+        return points
+
+    def _state(self, points: list[list[float]]) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RouteStore(Path(tmp) / "routes")
+            with patch("heatmap.route_store.read_track", return_value=points):
+                return store.add("g-1", Path(tmp) / "x.fit")
+
+    def test_rule(self) -> None:
+        # 180 m straight: small and short.
+        self.assertEqual(self._state(self._walk((0.00162, 0))), SHORT)
+        # 240 m up the road and back (485 m) inside a 190 m box: a real walk.
+        self.assertEqual(self._state(self._walk((0.0017, 0.0022), (-0.0017, -0.0022))), OK)
+        # Wandering 2 km inside 60 m: GPS jitter indoors, however long.
+        self.assertEqual(self._state(self._walk(*[(0.0005, 0), (-0.0005, 0)] * 18)), SHORT)
+
+    def test_stored_short_routes_are_checked_again(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RouteStore(Path(tmp) / "routes")
+            there_and_back = self._walk((0.0017, 0.0022), (-0.0017, -0.0022))
+            with patch("heatmap.route_store.read_track", return_value=there_and_back):
+                store.add("g-1", Path(tmp) / "x.fit")
+            store._index["g-1"] = {"short": store._index["g-1"]}  # as the old rule left it
+            self.assertEqual(store.state("g-1"), SHORT)
+            self.assertEqual(store.recheck_short(), 1)
+            self.assertEqual(store.state("g-1"), OK)
+
+
 class GarminTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
