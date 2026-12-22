@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.12.0
+
+- Import test: new look. Three cards at the top: On the map (a total and a bar per year), Strava export and Garmin, each with its numbers and its button. The Garmin test result opens below them.
+- Left out: coloured chips filter the list by reason (Too short, No GPS, Excluded, Deleted). Excluded activities get an **Include** button, deleted ones **Restore**, and too-short ones a tick box for **Include selected**.
+
 ## 2.11.1
 
 - Fix: short routes you included now really show on the map. An older 200 m filter, inherited from the original project, was still dropping them when the map was drawn.

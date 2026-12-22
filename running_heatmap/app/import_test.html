@@ -5,165 +5,289 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import test</title>
 <style>
-  body { margin: 0; padding: 14px 16px 40px; background: #111; color: #eee; font: 14px/1.5 system-ui, sans-serif; }
-  h1 { font-size: 18px; margin: 0 0 4px; }
-  h2 { font-size: 15px; margin: 26px 0 8px; }
-  p { margin: 0 0 12px; color: #bbb; max-width: 46rem; }
-  button { font: inherit; color: #111; background: #ffb14b; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  :root { --bg: #111; --card: #1b1b1b; --line: #2a2a2a; --muted: #9a9a9a; --accent: #ffb14b;
+          --ok: #4ade80; --warn: #f0b44b; --bad: #f87171; --excl: #9b8cf0; --grey: #8a8a8a; }
+  body { margin: 0; padding: 14px 16px 40px; background: var(--bg); color: #eee; font: 14px/1.5 system-ui, sans-serif; }
+  button { font: inherit; font-weight: 600; color: #111; background: var(--accent); border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
   button.plain { background: #2b2b2b; color: #eee; }
-  button:disabled { opacity: .5; }
-  pre { background: #1b1b1b; border: 1px solid #333; border-radius: 6px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
+  button.small { padding: 3px 10px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .top { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .top { grid-template-columns: 1fr; } }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .head h2 { margin: 0; font-size: 15px; }
+  .head .sub { font-size: 12px; color: var(--muted); }
+  .head .pill { margin-left: auto; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .pill { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+  .big { display: flex; align-items: baseline; gap: 8px; }
+  .big b { font-size: 34px; font-weight: 800; color: #f0c75e; line-height: 1.2; }
+  .big span { font-size: 13px; color: var(--muted); }
+  .years { display: flex; gap: 6px; align-items: flex-end; height: 92px; margin-top: 6px; }
+  .year { flex: 1; max-width: 46px; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
+  .year .col { flex: 1; width: 100%; display: flex; align-items: flex-end; }
+  .year .found { width: 100%; background: #3a3020; border-radius: 3px; position: relative; min-height: 2px; }
+  .year .shown { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
+  .year span { font-size: 10px; color: var(--grey); }
+  .note { font-size: 11px; color: var(--grey); margin-top: 6px; }
+  .facts { margin: 4px 0 12px; }
+  .facts div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 5px 0; border-top: 1px solid #262626; }
+  .facts div span:first-child { color: var(--muted); }
+  .facts div span:last-child { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .facts .bad span:last-child { color: var(--bad); }
+  .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .link { background: none; color: var(--muted); padding: 0; font-weight: 400; font-size: 12px; text-decoration: underline; }
+  pre { background: #151515; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 0; font-size: 12px; }
   .wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #2a2a2a; white-space: nowrap; }
-  th { color: #999; font-size: 12px; }
-  #years { line-height: 1.7; }
-  td button { padding: 3px 10px; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 8px; border-top: 1px solid #262626; white-space: nowrap; font-size: 13px; }
+  th { color: var(--grey); font-size: 11px; font-weight: 500; border-top: 0; }
+  td.muted { color: var(--muted); }
+  td.right { text-align: right; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: 10px; }
+  .chip { border: 1px solid transparent; cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 9px; }
+  .chip.on { border-color: currentColor; }
+  #garmin-card { margin-top: 14px; }
+  #left-card { margin-top: 14px; }
+  #left-card .head { flex-wrap: wrap; }
+  #include-btn { margin-left: auto; }
+  #msg { font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
-<h2 style="margin-top:0">On the map, per year</h2>
-<div id="years">…</div>
 
-<h2>Strava export</h2>
-<button id="strava-run" class="plain">Check again</button>
-<pre id="strava">…</pre>
+<div class="top">
+  <div class="card">
+    <div class="head"><h2>On the map</h2><span class="sub">per year</span></div>
+    <div class="big"><b id="map-total">…</b><span id="map-of"></span></div>
+    <div class="years" id="years"></div>
+    <div class="note" id="years-note"></div>
+  </div>
 
-<h2>Garmin</h2>
-<p>Asks Garmin for the last year of activities. Takes up to a minute.</p>
-<button id="garmin-run">Test Garmin</button>
-<pre id="garmin">Not run yet.</pre>
-<div class="wrap"><table id="garmin-rows" hidden>
-  <thead><tr><th>Date</th><th>Name</th><th>Garmin type</th><th>km</th><th>Result</th></tr></thead><tbody></tbody>
-</table></div>
+  <div class="card">
+    <div class="head"><span class="dot" id="strava-dot"></span><h2>Strava export</h2><span class="pill" id="strava-pill"></span></div>
+    <div class="facts" id="strava-facts"></div>
+    <div class="actions"><button id="strava-run" class="plain">Check again</button><button class="link" data-show="strava-lines">Details</button></div>
+    <pre id="strava-lines" hidden></pre>
+  </div>
 
-<h2>Left out</h2>
-<p id="left-note">Activities without GPS, and ones you excluded or deleted on the Activities page.</p>
-<div id="include" hidden>
-  <p>Routes under 200 m are usually indoor sessions where the GPS wandered. Tick the real ones to show them on the map.</p>
-  <p><button id="include-btn" disabled>Include selected</button> <span id="include-msg"></span></p>
+  <div class="card">
+    <div class="head"><span class="dot" id="garmin-dot"></span><h2>Garmin</h2><span class="pill" id="garmin-pill"></span></div>
+    <div class="facts" id="garmin-facts"></div>
+    <div class="actions"><button id="garmin-run">Test Garmin</button><span class="sub" id="garmin-hint">Asks Garmin for the last year. Up to a minute.</span></div>
+  </div>
 </div>
-<div class="wrap"><table id="left">
-  <thead><tr><th></th><th>Date</th><th>Source</th><th>Name</th><th>Type</th><th>Why</th><th></th></tr></thead><tbody></tbody>
-</table></div>
+
+<div class="card" id="garmin-card" hidden>
+  <div class="head"><h2>Garmin test</h2><span class="sub" id="garmin-state"></span></div>
+  <pre id="garmin"></pre>
+  <div class="wrap"><table id="garmin-rows" hidden>
+    <thead><tr><th>Date</th><th>Name</th><th>Garmin type</th><th>km</th><th>Result</th></tr></thead><tbody></tbody>
+  </table></div>
+</div>
+
+<div class="card" id="left-card">
+  <div class="head"><h2>Left out</h2><div class="chips" id="chips"></div>
+    <button id="include-btn" hidden disabled>Include selected</button></div>
+  <div id="msg"></div>
+  <div class="wrap"><table id="left">
+    <thead><tr><th></th><th>Date</th><th>Source</th><th>Name</th><th>Type</th><th>Why</th><th></th></tr></thead><tbody></tbody>
+  </table></div>
+</div>
 
 <script>
-function updateInclude() {
-  const n = document.querySelectorAll('#left input[type="checkbox"]:checked').length;
-  const btn = document.getElementById("include-btn");
-  btn.disabled = !n;
-  btn.textContent = n > 1 ? `Include ${n} selected` : "Include selected";
-}
-async function includeSelected() {
-  const boxes = [...document.querySelectorAll('#left input[type="checkbox"]:checked')];
-  const btn = document.getElementById("include-btn"), msg = document.getElementById("include-msg");
-  btn.disabled = true;
-  const res = await (await fetch("api/include", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ routes: boxes.map(b => b.value) }) })).json();
-  if (!res.ok) { msg.textContent = res.error || "Could not include them."; updateInclude(); return; }
-  for (const b of boxes) {
-    const tr = b.closest("tr");
-    tr.cells[5].textContent = "Included: press Update now to show it on the map";
-    b.remove();
-  }
-  msg.textContent = `${res.included} included. Press Update now to redraw the map.`;
-  updateInclude();
-}
 const $ = id => document.getElementById(id);
-let years = [], strava = { lines: [], left_out: [] }, garmin = { lines: [], rows: [] };
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v);
+  e.append(...kids.filter(k => k != null && k !== false));
+  return e;
+};
+const post = async (url, body) => (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
 
-function fill(table, rows, keys) {
-  table.querySelector("tbody").replaceChildren(...rows.map(r => {
-    const tr = document.createElement("tr");
-    for (const k of keys) tr.insertCell().textContent = r[k];
-    return tr;
-  }));
+const COLOURS = { ok: "var(--ok)", warn: "var(--warn)", bad: "var(--bad)", grey: "var(--grey)" };
+function setPill(id, text, colour) {
+  const p = $(id);
+  p.textContent = text;
+  p.style.color = colour;
+  p.style.background = `color-mix(in srgb, ${colour} 15%, transparent)`;
+}
+function facts(id, rows) {
+  $(id).replaceChildren(...rows.filter(Boolean).map(([k, v, bad]) => el("div", { class: bad ? "bad" : null }, el("span", {}, k), el("span", {}, String(v)))));
+}
+const fmtDay = iso => new Date(iso + "T12:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
+function fmtWhen(seconds) {
+  const d = new Date(seconds * 1000), today = new Date();
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return `today ${time}`;
+  return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
 }
 
+// --- On the map, per year --------------------------------------------------
 async function loadYears() {
   const rows = await (await fetch("api/activities")).json();
   const by = {};
   for (const r of rows) {
-    const y = by[r.date.slice(0, 4)] ||= { found: 0, shown: 0, why: {} };
+    const y = by[r.date.slice(0, 4)] ||= { found: 0, shown: 0 };
     y.found++;
-    if (r.reason) y.why[r.reason] = (y.why[r.reason] || 0) + 1; else y.shown++;
+    if (!r.reason) y.shown++;
   }
-  years = Object.keys(by).sort().reverse().map(k => {
-    const y = by[k];
-    const why = Object.entries(y.why).map(([w, n]) => `${w}: ${n}`).join(", ");
-    return `${k}: ${y.shown} of ${y.found} on the map${why ? ". Not shown: " + why : ""}`;
-  });
-  $("years").replaceChildren(...(years.length ? years : ["No activities yet."]).map(t => {
-    const d = document.createElement("div");
-    d.textContent = t;
-    return d;
+  const keys = Object.keys(by).sort();
+  const shown = keys.reduce((n, k) => n + by[k].shown, 0), found = keys.reduce((n, k) => n + by[k].found, 0);
+  $("map-total").textContent = shown.toLocaleString();
+  $("map-of").textContent = found ? `of ${found.toLocaleString()} activities` : "no activities yet";
+  const most = Math.max(1, ...keys.map(k => by[k].found));
+  $("years").replaceChildren(...keys.map(k => {
+    const found = el("div", { class: "found", title: `${k}: ${by[k].shown} of ${by[k].found} on the map` }, el("div", { class: "shown" }));
+    found.style.height = `${by[k].found / most * 100}%`;
+    found.firstChild.style.height = `${by[k].shown / by[k].found * 100}%`;
+    return el("div", { class: "year" }, el("div", { class: "col" }, found), el("span", {}, keys.length > 6 ? k.slice(2) : k));
   }));
+  const gaps = keys.filter(k => by[k].shown < by[k].found).map(k => `${k}: ${by[k].shown} of ${by[k].found}`);
+  $("years-note").textContent = gaps.length ? `Dark part: imported but not on the map · ${gaps.join(" · ")}` : "";
 }
 
-async function loadStrava() {
+// --- Strava and Garmin cards, and Left out -----------------------------------
+let leftRows = [], filter = "all";
+const REASONS = [
+  ["Too short (under 200 m)", "Too short", "var(--warn)"],
+  ["No GPS", "No GPS", "var(--grey)"],
+  ["Excluded by you", "Excluded", "var(--excl)"],
+  ["Deleted by you", "Deleted", "var(--bad)"],
+];
+const reasonColour = r => (REASONS.find(([full]) => full === r) || [0, 0, "var(--grey)"])[2];
+
+async function loadChecks() {
   $("strava-run").disabled = true;
-  strava = await (await fetch("api/strava-test")).json();
-  $("strava").textContent = strava.lines.join("\n");
-  fill($("left"), strava.left_out, ["date", "source", "name", "type", "reason"]);
-  [...$("left").tBodies[0].rows].forEach((tr, i) => {
-    const r = strava.left_out[i], tick = tr.insertCell(0);
-    if (r.include) {
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.value = r.include;
-      box.title = "Tick to include it on the map";
-      box.onchange = updateInclude;
-      tick.append(box);
-    }
-  });
-  $("include").hidden = !strava.left_out.some(r => r.include);
-  updateInclude();
-  [...$("left").tBodies[0].rows].forEach((tr, i) => {
-    const r = strava.left_out[i], cell = tr.insertCell();
-    if (!r.restore) return;
-    const b = document.createElement("button");
-    b.className = "plain";
-    b.textContent = "Restore";
-    b.onclick = async () => {
-      b.disabled = true;
-      const res = await (await fetch("api/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r.restore) })).json();
-      if (!res.ok) { b.disabled = false; alert(res.error || "Could not restore it."); return; }
-      tr.cells[5].textContent = "Restored: press Update now to import it again";
-      b.remove();
-    };
-    cell.append(b);
-  });
-  $("left-note").textContent = `${strava.left_out.length} activities: without GPS, too short to map, or excluded or deleted by you on the Activities page.`;
+  const d = await (await fetch("api/strava-test")).json();
+  const s = d.strava, g = d.garmin;
+
+  const status = { read: ["Read", COLOURS.ok], waiting: ["Not read yet", COLOURS.warn], error: ["Can't be read", COLOURS.bad], none: ["No export", COLOURS.grey] }[s.status];
+  setPill("strava-pill", ...status);
+  $("strava-dot").style.background = status[1];
+  facts("strava-facts", s.total ? [
+    ["Activities in the export", s.total],
+    ["With GPS, on the map", s.gps],
+    ["No GPS, left out", s.no_gps],
+    s.short ? ["Too short, left out", s.short] : null,
+    s.unread ? ["Not read", s.unread, true] : null,
+    s.first ? ["From – to", `${fmtDay(s.first)} – ${fmtDay(s.last)}`] : null,
+  ] : [["Put the ZIP in", "share/running-heatmap"]]);
+  $("strava-lines").textContent = s.lines.join("\n");
+
+  if (g.key) { setPill("garmin-pill", "API key set", COLOURS.ok); $("garmin-dot").style.background = COLOURS.ok; }
+  else { setPill("garmin-pill", "No API key", COLOURS.grey); $("garmin-dot").style.background = COLOURS.grey; }
+  facts("garmin-facts", g.found || g.last_update ? [
+    ["Last update", g.last_update ? fmtWhen(g.last_update) : "never"],
+    ["Activities found", g.found],
+    ["On the map", g.on_map],
+    ["Left out or in Strava", g.left_out],
+    g.first ? ["Since", fmtDay(g.first)] : null,
+  ] : [["Not imported yet", g.key ? "press Update now" : "add the key in Configuration"]]);
+
+  leftRows = d.left_out;
+  renderLeft();
   $("strava-run").disabled = false;
 }
 
+function renderLeft() {
+  const counts = Object.fromEntries(REASONS.map(([full]) => [full, leftRows.filter(r => r.reason === full).length]));
+  const chip = (key, label, colour, n) => {
+    const b = el("button", { class: `chip${filter === key ? " on" : ""}` }, `${label} ${n}`);
+    b.style.color = colour;
+    b.style.background = `color-mix(in srgb, ${colour} 15%, transparent)`;
+    b.onclick = () => { filter = key; renderLeft(); };
+    return b;
+  };
+  $("chips").replaceChildren(chip("all", "All", "var(--accent)", leftRows.length),
+    ...REASONS.filter(([full]) => counts[full]).map(([full, label, colour]) => chip(full, label, colour, counts[full])));
+
+  const rows = filter === "all" ? leftRows : leftRows.filter(r => r.reason === filter);
+  $("left").tBodies[0].replaceChildren(...rows.map(r => {
+    const why = el("span", { class: "pill" }, r.reason);
+    why.style.color = reasonColour(r.reason);
+    why.style.background = `color-mix(in srgb, ${reasonColour(r.reason)} 15%, transparent)`;
+    const box = r.include ? el("input", { type: "checkbox", value: r.include, title: "Tick to include it on the map" }) : null;
+    if (box) box.onchange = updateInclude;
+    const tr = el("tr", {}, el("td", {}, box), el("td", { class: "muted" }, r.date), el("td", { class: "muted" }, r.source),
+      el("td", {}, r.name), el("td", { class: "muted" }, r.type), el("td", {}, why), el("td", { class: "right" }, action(r)));
+    return tr;
+  }));
+  if (!rows.length) $("left").tBodies[0].append(el("tr", {}, el("td", { colspan: 7, class: "muted" }, "Nothing left out.")));
+  $("include-btn").hidden = !leftRows.some(r => r.include);
+  updateInclude();
+}
+
+// Restore a deleted activity, or put an excluded one back on the map.
+function action(r) {
+  if (!r.restore && !r.unexclude) return null;
+  const b = el("button", { class: "plain small" }, r.restore ? "Restore" : "Include");
+  b.onclick = async () => {
+    b.disabled = true;
+    const res = r.restore ? await post("api/restore", r.restore)
+      : await post("api/exclude", { source: r.unexclude.source, ids: [r.unexclude.id], excluded: false });
+    if (!res.ok) { b.disabled = false; alert(res.error || "That didn't work."); return; }
+    done(r, r.restore ? "Restored: press Update now to import it again" : "Included: press Update now to show it on the map");
+  };
+  return b;
+}
+
+// Show what changed in the row until the next check.
+function done(r, text) {
+  r.reason = text;
+  delete r.restore; delete r.unexclude; delete r.include;
+  renderLeft();
+}
+
+function updateInclude() {
+  const n = document.querySelectorAll('#left input[type="checkbox"]:checked').length;
+  $("include-btn").disabled = !n;
+  $("include-btn").textContent = n ? `Include ${n} selected` : "Include selected";
+}
+
+$("include-btn").onclick = async () => {
+  const routes = [...document.querySelectorAll('#left input[type="checkbox"]:checked')].map(b => b.value);
+  $("include-btn").disabled = true;
+  const res = await post("api/include", { routes });
+  if (!res.ok) { $("msg").textContent = res.error || "Could not include them."; updateInclude(); return; }
+  for (const r of leftRows.filter(r => routes.includes(r.include))) done(r, "Included: press Update now to show it on the map");
+  $("msg").textContent = `${res.included} included. Press Update now to redraw the map.`;
+};
+
+// --- Garmin test -------------------------------------------------------------
+// Activities that are left out are listed once, in the Left out table.
 const LEFT_OUT = ["No GPS, left out", "Excluded by you", "Too short (under 200 m)"];
 
 async function pollGarmin(onLoad = false) {
-  const s = garmin = await (await fetch("api/garmin-test")).json();
+  const s = await (await fetch("api/garmin-test")).json();
   // A finished test from an earlier visit isn't shown again.
   if (!s.running && (onLoad || !s.lines.length)) return;
-  $("garmin").textContent = s.lines.join("\n") + (s.running ? "\n…" : "");
+  $("garmin-card").hidden = false;
+  $("garmin-state").textContent = s.running ? "Running…" : "Finished";
+  $("garmin").textContent = s.lines.join("\n");
   $("garmin-run").disabled = s.running;
-  // Activities left out are listed once, in the Left out table.
   const rows = s.rows.filter(r => !LEFT_OUT.includes(r.result));
   $("garmin-rows").hidden = !rows.length;
-  fill($("garmin-rows"), rows, ["date", "name", "garmin_type", "km", "result"]);
+  $("garmin-rows").tBodies[0].replaceChildren(...rows.map(r =>
+    el("tr", {}, ...["date", "name", "garmin_type", "km", "result"].map(k => el("td", {}, String(r[k] ?? ""))))));
   if (s.running) setTimeout(pollGarmin, 1000);
-  else loadStrava();
+  else loadChecks();
 }
 
-$("strava-run").onclick = loadStrava;
+$("strava-run").onclick = loadChecks;
 $("garmin-run").onclick = async () => {
   $("garmin-run").disabled = true;
-  $("garmin").textContent = "…";
-  await fetch("api/garmin-test", { method: "POST", body: "{}" });
+  await post("api/garmin-test", {});
   pollGarmin();
 };
+document.querySelectorAll("[data-show]").forEach(b => {
+  b.onclick = () => { const t = $(b.dataset.show); t.hidden = !t.hidden; b.textContent = t.hidden ? "Details" : "Hide details"; };
+});
 loadYears();
-loadStrava();
+loadChecks();
 pollGarmin(true);
-  document.getElementById("include-btn").onclick = includeSelected;
 </script>
 </body>
 </html>

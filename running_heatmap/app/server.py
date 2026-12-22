@@ -233,7 +233,11 @@ class Handler(HeatmapHandler):
         elif path == "/api/garmin-test":
             self._send_json(garmin_check.state())
         elif path == "/api/strava-test":
-            self._send_json({"lines": import_check.strava(config), "left_out": import_check.left_out(config)})
+            self._send_json({
+                "strava": import_check.strava_summary(config),
+                "garmin": import_check.garmin_summary(config),
+                "left_out": import_check.left_out(config),
+            })
         elif path == "/api/records":
             try:
                 self._send_json(records.build(config))

@@ -157,9 +157,16 @@ def _try_download(client: garmin_source.GarminClient, raw: list[dict], say: Call
 
 def strava(config: Config) -> list[str]:
     """What the app knows about the Strava export, line by line."""
+    return strava_summary(config)["lines"]
+
+
+def strava_summary(config: Config) -> dict:
+    """The Strava export in numbers, plus the same as text lines."""
     import ha_options  # noqa: PLC0415  (app-level module)
 
-    lines = []
+    lines: list[str] = []
+    out: dict = {"lines": lines, "status": "none", "total": 0, "gps": 0, "no_gps": 0, "short": 0, "unread": 0,
+                 "first": None, "last": None}
     folders = dict.fromkeys((ha_options.SHARE_DIR, ha_options.SHARE_DIR_ALT))
     newest = ha_options._newest_export()  # noqa: SLF001
     if newest is None:
@@ -173,15 +180,20 @@ def strava(config: Config) -> list[str]:
         stamp_path = ha_options.DATA_ROOT / "strava_import.txt"
         read = stamp_path.exists() and stamp_path.read_text() == stamp
         lines.append("✓ It has been read" if read else "– Not read yet. Press Update now.")
+        out["status"] = "read" if read else "waiting"
 
     csv = config.resolved_activities_dir() / "activities.csv"
     if not csv.exists():
         lines.append("– No Strava activities stored")
-        return lines
+        return out
     try:
         df = read_activities(config.resolved_activities_dir())
     except Exception as err:  # noqa: BLE001
-        return [*lines, f"✗ Stored export can't be read: {err}"]
+        lines.append(f"✗ Stored export can't be read: {err}")
+        out["status"] = "error"
+        return out
+    if out["status"] == "none":
+        out["status"] = "read"  # read earlier; the ZIP has been removed since
     store = RouteStore(config.route_dir())
     states = Counter(store.state(strava_export.route_name(f)) for f in df["Filename"])
     waiting = len(list((config.resolved_activities_dir() / "activities").glob("*")))
@@ -195,10 +207,36 @@ def strava(config: Config) -> list[str]:
         lines.append(f"✗ {other} not read: {waiting} files could not be read")
     with_gps = df[[store.state(strava_export.route_name(f)) == OK for f in df["Filename"]]]
     if not with_gps.empty:
-        lines.append(f"✓ From {with_gps['Activity Date'].min().date()} to {with_gps['Activity Date'].max().date()}")
+        out["first"] = str(with_gps["Activity Date"].min().date())
+        out["last"] = str(with_gps["Activity Date"].max().date())
+        lines.append(f"✓ From {out['first']} to {out['last']}")
     if newest is not None and not other:
         lines.append("✓ Everything is stored, so the ZIP can be deleted")
-    return lines
+    out.update(total=len(df), gps=states[OK], no_gps=states[NO_GPS], short=states[SHORT], unread=other)
+    return out
+
+
+def garmin_summary(config: Config) -> dict:
+    """What has come from Garmin so far, without asking Garmin."""
+    cache_dir = config.resolved_garmin_cache_dir()
+    store = RouteStore(config.route_dir())
+    excluded = set(config.all_excluded_garmin_ids())
+    entries = garmin_source.read_index(cache_dir)
+    strava_starts = strava_export.start_times(config)
+    on_map = sum(
+        1 for e in entries
+        if not e.get("skip") and e["id"] not in excluded and not garmin_source.in_strava(e, strava_starts)
+        and store.state(garmin_source.route_name(e["id"])) == OK
+    )
+    index_file = cache_dir / "index.json"
+    return {
+        "key": bool(os.environ.get("GARMIN_API_KEY")),
+        "found": len(entries),
+        "on_map": on_map,
+        "left_out": len(entries) - on_map,
+        "last_update": index_file.stat().st_mtime if index_file.exists() else None,
+        "first": min((e["start_local"][:10] for e in entries), default=None),
+    }
 
 
 def left_out(config: Config) -> list[dict]:
@@ -218,14 +256,16 @@ def left_out(config: Config) -> list[dict]:
             if state == SHORT:
                 rows.append(_short(_left(r["Activity Date"], r["Activity Name"], r["Activity Type"], "Strava", False), name))
             elif state == NO_GPS or str(r["Activity ID"]) in excluded:
-                rows.append(_left(r["Activity Date"], r["Activity Name"], r["Activity Type"], "Strava", state == NO_GPS))
+                row = _left(r["Activity Date"], r["Activity Name"], r["Activity Type"], "Strava", state == NO_GPS)
+                rows.append(_unexclude(row, "strava", str(r["Activity ID"])))
     excluded = set(config.all_excluded_garmin_ids())
     for e in garmin_source.read_index(config.resolved_garmin_cache_dir()):
         name = garmin_source.route_name(e["id"])
         if store.state(name) == SHORT:
             rows.append(_short(_left(e["start_local"], e.get("name"), e.get("type"), "Garmin", False), name))
         elif e.get("skip") or e["id"] in excluded:
-            rows.append(_left(e["start_local"], e.get("name"), e.get("type"), "Garmin", bool(e.get("skip"))))
+            row = _left(e["start_local"], e.get("name"), e.get("type"), "Garmin", bool(e.get("skip")))
+            rows.append(_unexclude(row, "garmin", e["id"]))
     for d in store.deleted().values():
         row = _left(d["date"], d["name"], d["type"], d["source"].title(), False)
         rows.append(row | {"reason": "Deleted by you", "restore": {"source": d["source"], "id": d["id"]}})
@@ -238,6 +278,11 @@ SHORT_TEXT = "Too short (under 200 m)"
 def _short(row: dict, route: str) -> dict:
     """A route the user can include, though it is small."""
     return row | {"reason": SHORT_TEXT, "include": route}
+
+
+def _unexclude(row: dict, source: str, activity_id: str) -> dict:
+    """An excluded activity can be put back on the map from the list."""
+    return row | {"unexclude": {"source": source, "id": activity_id}} if row["reason"] == "Excluded by you" else row
 
 
 def _left(when: object, name: object, kind: object, source: str, no_gps: bool) -> dict:  # noqa: FBT001
