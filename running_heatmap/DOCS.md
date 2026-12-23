@@ -57,13 +57,13 @@ The time per kilometre and the charts are worked out from the original file. For
 
 ## Year in review
 
-The **Year** tab sums up a year: distance, number of activities, time, a small map of your routes, best 5 km against the year before, biggest month, longest run, longest streak and new personal bests, and every day of the year. Beside the card you'll find your distance month by month (last year in grey next to it), what time of day you usually start, and the places you were active in. Pick another year from the list. The background list puts your routes on a dark or topographic map instead of black. **Save as picture** saves the card as a PNG to keep or send. It is made in your browser.
+The **Year** tab sums up a year on a poster-style card: your routes fill the card, with your total distance, number of activities, time, climbing, best 5 km against the year before, longest activity, top month and longest streak. Beside the card you'll find every day of the year, your distance month by month (last year in grey next to it), what time of day you usually start, and the year in numbers. Pick another year from the list. The background list puts your routes on a dark map (Stadia Alidade Smooth Dark) or a topographic map (Esri) instead of black. **Save as picture** saves the card as a PNG to keep or send. It is made in your browser.
 
-Place names come from your activity names (for example "Kraków Running") where they have one. Otherwise the app asks OpenStreetMap's free place-name service for the nearest town, sending only the rough location of where your activities start, and remembers the answer. Map backgrounds load from CARTO (dark) and Esri (topographic).
+The dark map comes from Stadia Maps and needs your Stadia API key in the **stadia_api_key** setting on the Configuration tab (free at stadiamaps.com).
 
 ## Time-lapse
 
-The **Time-lapse** tab replays your routes in the order you did them. New routes glow and older ones fade into the background. Press play, drag the slider to any date and pick a speed. With **Follow** on, the view flies to wherever your newest activity is, so trips elsewhere are shown too; the small map in the corner shows all your places. Dragging or scrolling turns Follow off, and **Show all** fits every place in one view. The background list puts the routes on a dark or topographic map. **Save video** plays it from the start and saves it as a video file (WebM in most browsers). Video recording works in Chrome, Edge and Firefox on a computer.
+The **Time-lapse** tab replays your routes in the order you did them. New routes glow and older ones fade into the background. Press play, drag the slider to any date and pick a speed. Months without any activities are skipped. With **Follow** on, the view flies to wherever your newest activity is, so trips elsewhere are shown too; the small map in the corner shows all your places. Dragging or scrolling turns Follow off, and **Show all** fits every place in one view. The background list puts the routes on a dark (Stadia) or topographic map. **Save video** plays it from the start and saves it as a video file (WebM in most browsers). Video recording works in Chrome, Edge and Firefox on a computer.
 
 ## Hiding or deleting an activity
 

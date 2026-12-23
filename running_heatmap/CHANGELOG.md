@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.14.1
+
+- Year in review: the card is now the poster design: your routes fill the card, with "MY YEAR OF RUNNING", the year in outline, and your total distance and highlights at the bottom. Saved pictures are 1080 × 1520.
+- Year in review: Places is removed, and the app no longer looks up place names online.
+- Year in review and Time-lapse: the dark map is now Stadia Alidade Smooth Dark. It uses your Stadia API key from the Configuration tab.
+- Time-lapse: the speeds are now 1 month in 2 seconds, 1 month a second and 3 months a second. Months without activities are skipped.
+
 ## 2.14.0
 
 - Year in review: the card now says **MY YEAR OF RUNNING**, with the year in large outlined numbers.

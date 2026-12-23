@@ -12,9 +12,9 @@
   select, button { font: inherit; font-weight: 600; border-radius: 6px; padding: 6px 12px; border: 0; cursor: pointer; }
   select { background: #2b2b2b; color: #eee; }
   button { background: var(--accent); color: #111; }
-  .layout { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .layout { display: grid; grid-template-columns: 480px minmax(0, 1fr); gap: 18px; align-items: start; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-  #card { width: 100%; max-width: 420px; height: auto; display: block; border-radius: 22px; }
+  #card { width: 100%; max-width: 480px; height: auto; display: block; border-radius: 24px; }
   .side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
   h3 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -28,7 +28,8 @@
   .facts .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .note { font-size: 12px; color: var(--muted); }
   .side .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 700px) { .side .pair { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .side .pair { grid-template-columns: 1fr; } }
+  .side .pair .facts { grid-template-columns: 1fr 1fr; }
   .cal { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
   .cal div { aspect-ratio: 1; border-radius: 2px; background: #262626; }
   .cal-months { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 6px; }
@@ -38,11 +39,6 @@
   .legend { display: flex; gap: 14px; font-size: 11px; color: var(--muted); margin-top: 6px; }
   .legend b { font-weight: 400; }
   .clock { display: block; margin: 8px auto 0; max-width: 240px; width: 100%; }
-  .place { padding: 5px 0; }
-  .place .row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
-  .place .row span:last-child { color: var(--muted); white-space: nowrap; }
-  .place .bar { height: 6px; border-radius: 3px; background: #2a2a2a; margin-top: 4px; }
-  .place .bar div { height: 6px; border-radius: 3px; background: var(--gold); }
   .empty { color: var(--muted); }
 </style>
 </head>
@@ -52,7 +48,7 @@
   <select id="year" aria-label="Year"></select>
   <select id="bg" aria-label="Background">
     <option value="none">No map</option>
-    <option value="dark">Dark map</option>
+    <option value="dark">Stadia Alidade Smooth Dark</option>
     <option value="topo">Topo map</option>
   </select>
   <button id="save">Save as picture</button>
@@ -89,6 +85,7 @@ let data = null;
 async function load(year) {
   const res = await fetch(`api/year${year ? `?y=${year}` : ""}`);
   data = await res.json();
+  stadiaKey = data.stadia_key || "";
   if (data.error || !data.year) {
     $("main").replaceChildren(el("p", { class: "empty" }, data.error ? `Could not make the review: ${data.error}` : "No activities yet."));
     $("save").hidden = true;
@@ -101,75 +98,85 @@ async function load(year) {
 
 // The shareable card: one SVG, so the picture is exactly what is shown.
 function card(d) {
-  const W = 420, H = 600;
-  const s = svg("svg", { id: "card", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `Your ${d.year}: ${nf(d.km)} km` });
+  const W = 540, H = 760;
+  const s = svg("svg", { id: "card", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `My year of running ${d.year}: ${nf(d.km)} km` });
   const defs = svg("defs");
-  const grad = svg("linearGradient", { id: "bg", x1: "0", y1: "0", x2: "0.6", y2: "1" });
-  grad.append(svg("stop", { offset: "0", "stop-color": "#2a2312" }), svg("stop", { offset: "0.55", "stop-color": "#141414" }));
+  const glow = svg("radialGradient", { id: "bg", cx: "0.5", cy: "0.38", r: "0.7" });
+  glow.append(svg("stop", { offset: "0", "stop-color": "#24170f" }), svg("stop", { offset: "1", "stop-color": "#0c0c0c" }));
+  const fade = svg("linearGradient", { id: "fade", x1: "0", y1: "0", x2: "0", y2: "1" });
+  fade.append(svg("stop", { offset: "0", "stop-color": "#0c0c0c", "stop-opacity": 0 }), svg("stop", { offset: "0.3", "stop-color": "#0c0c0c", "stop-opacity": 0.93 }), svg("stop", { offset: "1", "stop-color": "#0c0c0c", "stop-opacity": 0.93 }));
+  const topFade = svg("linearGradient", { id: "topfade", x1: "0", y1: "0", x2: "0", y2: "1" });
+  topFade.append(svg("stop", { offset: "0", "stop-color": "#0c0c0c", "stop-opacity": 0.85 }), svg("stop", { offset: "1", "stop-color": "#0c0c0c", "stop-opacity": 0 }));
   const clip = svg("clipPath", { id: "box" });
-  clip.append(svg("rect", { x: 26, y: 178, width: W - 52, height: 210, rx: 12 }));
-  defs.append(grad, clip);
-  s.append(defs, svg("rect", { width: W, height: H, rx: 22, fill: "url(#bg)" }), svg("rect", { x: 0.5, y: 0.5, width: W - 1, height: H - 1, rx: 22, fill: "none", stroke: "#3a3020" }));
-  const font = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
-  const text = (x, y, size, weight, fill, str, extra = {}) => s.append(svg("text", { x, y, "font-size": size, "font-weight": weight, fill, "font-family": font, ...extra }, str));
-  text(W - 22, 62, 64, 900, "none", String(d.year), { "text-anchor": "end", stroke: "#f0c75e", "stroke-opacity": 0.55, "stroke-width": 1.2 });
-  text(26, 46, 12, 700, "#c9b27a", "MY YEAR OF RUNNING", { "letter-spacing": "2.4" });
-  text(24, 104, 52, 900, "#f0c75e", `${nf(d.km)} km`);
-  const kinds = d.types.slice(0, 3).map(([t, n]) => plural(n, ...(TYPE_WORDS[t] || [t.toLowerCase(), t.toLowerCase()]))).join(" · ");
-  text(26, 134, 13, 400, "#bbbbbb", `${kinds} · ${nf(d.hours)} hours on your feet`);
-  text(26, 158, 12, 400, "#8a8a8a", `${d.active_days} active days · ${nf(d.climb_m)} m climbed`);
+  clip.append(svg("rect", { width: W, height: H, rx: 24 }));
+  defs.append(glow, fade, topFade, clip);
+  s.append(defs);
+  const font = "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+  const text = (x, y, size, weight, fill, str, extra = {}) => { const t = svg("text", { x, y, "font-size": size, "font-weight": weight, fill, "font-family": font, ...extra }, str); s.append(t); return t; };
 
-  // Routes drawn small, centred on where most of them are.
-  s.append(svg("rect", { x: 26, y: 178, width: W - 52, height: 210, rx: 12, fill: "#151515" }));
+  // Your routes fill the card, centred on where most of them are.
   const g = svg("g", { "clip-path": "url(#box)" });
+  g.append(svg("rect", { width: W, height: H, fill: "url(#bg)" }));
   const fit = home(d.routes);
   const bg = BASEMAPS[$("bg").value];
   if (fit) {
-    const bw = W - 52 - 16, bh = 210 - 16;
-    const scale = Math.min(bw / fit.w, bh / fit.h);
-    const ox = 26 + 8 + (bw - fit.w * scale) / 2, oy = 178 + 8 + (bh - fit.h * scale) / 2;
+    const area = { x: 30, y: 90, w: W - 60, h: 470 };
+    const scale = Math.min(area.w / fit.w, area.h / fit.h);
+    const ox = area.x + (area.w - fit.w * scale) / 2, oy = area.y + (area.h - fit.h * scale) / 2;
     if (bg) {
-      // Tiles cover the whole box: from the box corners back to map units.
       const tiles = svg("g");
       g.append(tiles);
-      tilesReady = addTiles(tiles, bg, { x: fit.x + (26 - ox) / scale, y: fit.y + (178 - oy) / scale, scale }, W - 52, 210, 26, 178);
-      if (bg.dim) g.append(svg("rect", { x: 26, y: 178, width: W - 52, height: 210, fill: "#000", "fill-opacity": bg.dim }));
+      tilesReady = addTiles(tiles, bg, { x: fit.x - ox / scale, y: fit.y - oy / scale, scale }, W, H, 0, 0);
+      if (bg.dim) g.append(svg("rect", { width: W, height: H, fill: "#000", "fill-opacity": bg.dim }));
     }
     for (const r of d.routes) {
-      const pts = r.points.map(([lat, lon]) => { const [x, y] = merc(lat, lon); return `${(ox + (x - fit.x) * scale).toFixed(1)},${(oy + (y - fit.y) * scale).toFixed(1)}`; });
-      g.append(svg("polyline", { points: pts.join(" "), fill: "none", stroke: d.colours[r.type] || "#db2777", "stroke-width": bg ? 2 : 1.6, "stroke-opacity": 0.9, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      const pts = r.points.map(([lat, lon]) => { const [x, y] = merc(lat, lon); return `${(ox + (x - fit.x) * scale).toFixed(1)},${(oy + (y - fit.y) * scale).toFixed(1)}`; }).join(" ");
+      const colour = d.colours[r.type] || "#db2777";
+      g.append(svg("polyline", { points: pts, fill: "none", stroke: colour, "stroke-width": 7.2, "stroke-opacity": 0.12, "stroke-linejoin": "round" }));
+      g.append(svg("polyline", { points: pts, fill: "none", stroke: colour, "stroke-width": 1.8, "stroke-opacity": 0.8, "stroke-linejoin": "round", "stroke-linecap": "round" }));
     }
   }
-  s.append(g);
-  if (bg) text(W - 32, 382, 8, 400, "#bbbbbb", bg.credit, { "text-anchor": "end", "fill-opacity": 0.8 });
+  g.append(svg("rect", { width: W, height: 130, fill: "url(#topfade)" }));
+  g.append(svg("rect", { y: H - 250, width: W, height: 250, fill: "url(#fade)" }));
+  s.append(g, svg("rect", { x: 0.5, y: 0.5, width: W - 1, height: H - 1, rx: 24, fill: "none", stroke: "#3a2a18" }));
 
+  text(W - 26, 96, 96, 900, "none", String(d.year), { "text-anchor": "end", stroke: "#f0c75e", "stroke-opacity": 0.53, "stroke-width": 1.5 });
+  text(30, 41, 13, 700, "#c9b27a", "MY YEAR OF RUNNING", { "letter-spacing": "3.9" });
+  if (bg) text(W - 30, H - 236, 9, 400, "#bbbbbb", bg.credit, { "text-anchor": "end", "fill-opacity": 0.7 });
+
+  // The big numbers at the bottom.
+  const km = text(28, 618, 72, 900, "#f0c75e", nf(d.km));
+  km.append(svg("tspan", { "font-size": 30, dx: 12 }, "km"));
+  const kinds = d.types.slice(0, 2).map(([t, n]) => plural(n, ...(TYPE_WORDS[t] || [t.toLowerCase(), t.toLowerCase()])));
+  text(30, 648, 15, 400, "#dddddd", [...kinds, `${nf(d.hours)} hours`, `${nf(d.climb_m)} m up`].join(" · "));
+  const short = iso => new Date(iso + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
   const tiles = [
-    ["Best 5 km", d.best_5k ? fmtTime(d.best_5k.secs) : "—", d.best_5k && d.best_5k.before ? delta(d.best_5k.secs - d.best_5k.before, d.year - 1) : null],
-    ["Biggest month", d.biggest_month ? MONTH(d.biggest_month.month - 1) : "—", d.biggest_month ? [`${nf(d.biggest_month.km)} km`, "#8a8a8a"] : null],
-    ["Longest run", d.longest ? `${d.longest.km.toFixed(1)} km` : "—", null],
-    ["Longest streak", plural(d.streak.count, "day"), null],
+    ["Best 5 km", d.best_5k ? fmtTime(d.best_5k.secs) : "—", d.best_5k && d.best_5k.before ? delta(d.best_5k.secs - d.best_5k.before) : null],
+    ["Longest", d.longest ? `${d.longest.km.toFixed(1)} km` : "—", d.longest ? [short(d.longest.date), "#9a9a9a"] : null],
+    ["Top month", d.biggest_month ? MONTH(d.biggest_month.month - 1).slice(0, 3) : "—", d.biggest_month ? [`${nf(d.biggest_month.km)} km`, "#9a9a9a"] : null],
+    ["Streak", plural(d.streak.count, "day"), d.streak.from ? [MONTH(new Date(d.streak.from + "T12:00").getMonth()).slice(0, 3), "#9a9a9a"] : null],
   ];
+  const tw = (W - 60 - 30) / 4;
   tiles.forEach(([k, v, sub], i) => {
-    const x = 26 + (i % 2) * ((W - 52) / 2 + 5), y = 404 + Math.floor(i / 2) * 74, w = (W - 52) / 2 - 5;
-    s.append(svg("rect", { x, y, width: w, height: 64, rx: 10, fill: "#ffffff", "fill-opacity": 0.05 }));
-    text(x + 12, y + 20, 11, 400, "#9a9a9a", k);
-    text(x + 12, y + 44, 20, 800, "#ffffff", v);
-    if (sub) text(x + 12, y + 58, 11, 400, sub[1], sub[0]);
+    const x = 30 + i * (tw + 10);
+    text(x, 690, 11, 400, "#9a9a9a", k);
+    text(x, 714, 19, 800, "#ffffff", v);
+    if (sub) text(x, 731, 11, 400, sub[1], sub[0]);
   });
   return s;
 }
 
-function delta(diff, year) {
+function delta(diff) {
   const faster = diff < 0;
-  return [`${faster ? "−" : "+"}${fmtTime(Math.abs(diff))} vs ${year}`, faster ? "#4ade80" : "#f87171"];
+  return [`${faster ? "−" : "+"}${fmtTime(Math.abs(diff))}`, faster ? "#4ade80" : "#f87171"];
 }
 
 // Map backgrounds. Tiles are copied into the card, so a saved picture has them too.
 const BASEMAPS = {
-  dark: { url: (z, x, y) => `https://${"abcd"[(x + y) % 4]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`, max: 19, credit: "© OpenStreetMap contributors © CARTO" },
+  dark: { url: (z, x, y) => `https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/${z}/${x}/${y}.png${stadiaKey ? `?api_key=${encodeURIComponent(stadiaKey)}` : ""}`, max: 20, credit: "© Stadia Maps © OpenMapTiles © OpenStreetMap" },
   topo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: "Tiles © Esri", dim: 0.45 },
 };
-let tilesReady = Promise.resolve();
+let tilesReady = Promise.resolve(), stadiaKey = "";
 
 // Fill a group with the tiles under a view {x, y, scale} of w × h pixels placed at (left, top).
 function addTiles(group, bg, view, w, h, left, top) {
@@ -220,10 +227,9 @@ function side(d) {
     el("div", { class: "box" }, el("h3", {}, "Month by month"), months(d)),
     el("div", { class: "pair" },
       el("div", { class: "box" }, el("h3", {}, "Time of day"), clock(d.start_hours)),
-      el("div", { class: "box" }, el("h3", {}, "Places"), places(d.places))),
-    el("div", { class: "box" }, el("h3", {}, "The year in numbers"), el("div", { class: "facts" },
-      fact("Activities", nf(d.count)), fact("Running", `${nf(d.km_runs)} km`), fact("Active days", nf(d.active_days)),
-      fact("Time", `${nf(d.hours)} h`), fact("Climbed", `${nf(d.climb_m)} m`), fact("New personal bests", nf(d.new_bests)))),
+      el("div", { class: "box" }, el("h3", {}, "The year in numbers"), el("div", { class: "facts" },
+        fact("Activities", nf(d.count)), fact("Running", `${nf(d.km_runs)} km`), fact("Active days", nf(d.active_days)),
+        fact("Time", `${nf(d.hours)} h`), fact("Climbed", `${nf(d.climb_m)} m`), fact("New personal bests", nf(d.new_bests))))),
     el("p", { class: "note" }, "Save as picture makes a PNG of the card on the left, to keep or send. It is made in your browser."));
 }
 
@@ -284,15 +290,6 @@ function clock(hours) {
   return c;
 }
 
-function places(list) {
-  if (!list.length) return el("p", { class: "note" }, "No places yet.");
-  const top = list[0].count;
-  return el("div", {}, ...list.slice(0, 6).map(p => {
-    const bar = el("div", { class: "bar" }, el("div"));
-    bar.firstChild.style.width = `${p.count / top * 100}%`;
-    return el("div", { class: "place", title: `${nf(p.km)} km` }, el("div", { class: "row" }, el("span", {}, p.name), el("span", {}, plural(p.count, "activity", "activities"))), bar);
-  }));
-}
 
 // The card as a PNG, twice the size so it stays sharp on phones.
 $("save").onclick = async () => {
@@ -303,8 +300,8 @@ $("save").onclick = async () => {
   const img = new Image();
   img.onload = () => {
     const c = document.createElement("canvas");
-    c.width = 840; c.height = 1200;
-    c.getContext("2d").drawImage(img, 0, 0, 840, 1200);
+    c.width = 1080; c.height = 1520;
+    c.getContext("2d").drawImage(img, 0, 0, 1080, 1520);
     c.toBlob(blob => {
       const a = el("a", { href: URL.createObjectURL(blob), download: `Running ${data.year}.png` });
       document.body.append(a); a.click(); a.remove();

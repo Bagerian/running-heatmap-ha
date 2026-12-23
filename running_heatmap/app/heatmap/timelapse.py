@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from typing import TYPE_CHECKING
 
 from heatmap import records
@@ -31,4 +33,4 @@ def build(config: Config) -> dict:
             "km": round(a["km"], 1),
             "points": [[round(p[0], 5), round(p[1], 5)] for p in thin],
         })
-    return {"activities": out, "colours": records.build_colours()}
+    return {"activities": out, "colours": records.build_colours(), "stadia_key": os.environ.get("STADIA_API_KEY", "")}

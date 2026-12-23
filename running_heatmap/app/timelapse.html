@@ -32,14 +32,13 @@
   <button id="play" aria-label="Play">▶</button>
   <div class="slider"><input id="pos" type="range" min="0" max="1000" value="0" aria-label="Date"><div class="ticks" id="ticks"></div></div>
   <select id="speed" aria-label="Speed">
-    <option value="7">1 week a second</option>
+    <option value="15">1 month in 2 seconds</option>
     <option value="30" selected>1 month a second</option>
     <option value="91">3 months a second</option>
-    <option value="365">1 year a second</option>
   </select>
   <select id="bg" aria-label="Background">
     <option value="none">No map</option>
-    <option value="dark">Dark map</option>
+    <option value="dark">Stadia Alidade Smooth Dark</option>
     <option value="topo">Topo map</option>
   </select>
   <label class="follow"><input type="checkbox" id="follow" checked> Follow</label>
@@ -61,10 +60,33 @@ let places = [], shownPlace = -1, flight = null;
 
 // Map backgrounds. Loaded so the canvas can still be recorded as a video.
 const BASEMAPS = {
-  dark: { url: (z, x, y) => `https://${"abcd"[(x + y) % 4]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`, max: 19, credit: "© OpenStreetMap contributors © CARTO" },
+  dark: { url: (z, x, y) => `https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/${z}/${x}/${y}.png${stadiaKey ? `?api_key=${encodeURIComponent(stadiaKey)}` : ""}`, max: 20, credit: "© Stadia Maps © OpenMapTiles © OpenStreetMap" },
   topo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: "Tiles © Esri", dim: 0.45 },
 };
 const tileCache = new Map();
+let stadiaKey = "";
+
+// Months without activities are skipped: the timeline is made of the months you were active.
+let spans = [], playLength = 0;
+function findSpans() {
+  const months = new Map();
+  for (const a of acts) {
+    const d = new Date(a.t), from = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    months.set(from, new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime());
+  }
+  spans = [...months].sort((a, b) => a[0] - b[0]).map(([from, to]) => [Math.max(from, first), Math.min(to, last)]);
+  playLength = spans.reduce((sum, [a, b]) => sum + b - a, 0);
+}
+// Real time → position on the timeline, and back.
+function toPlay(t) {
+  let p = 0;
+  for (const [a, b] of spans) { if (t <= a) return p; if (t < b) return p + t - a; p += b - a; }
+  return playLength;
+}
+function toTime(p) {
+  for (const [a, b] of spans) { if (p <= b - a) return a + p; p -= b - a; }
+  return last;
+}
 
 function tile(bg, z, x, y) {
   const url = bg.url(z, x, y);
@@ -113,9 +135,11 @@ async function load() {
   if (d.error || !d.activities.length) { $("empty").textContent = d.error ? `Could not load: ${d.error}` : "No activities yet."; return; }
   $("empty").hidden = true;
   colours = d.colours;
+  stadiaKey = d.stadia_key || "";
   acts = d.activities.map(a => ({ ...a, t: new Date(a.date + "T12:00").getTime(), xy: a.points.map(p => merc(p[0], p[1])) }))
     .sort((a, b) => a.t - b.t);
   first = acts[0].t - DAY; last = acts[acts.length - 1].t + DAY;
+  findSpans();
   now = last;
   const y0 = new Date(first).getFullYear(), y1 = new Date(last).getFullYear();
   const step = Math.max(1, Math.ceil((y1 - y0) / 6));
@@ -292,14 +316,14 @@ function overview(dpr) {
   ctx.globalAlpha = 1;
 }
 
-function setPos() { $("pos").value = Math.round((now - first) / (last - first) * 1000); }
+function setPos() { $("pos").value = Math.round(toPlay(now) / playLength * 1000); }
 
 function frame(ts) {
   if (!playing) return;
   const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
   lastFrame = ts;
   // Time waits while the view flies to another place, so nothing is missed.
-  if (!flight) now = Math.min(last, now + dt * Number($("speed").value) * DAY);
+  if (!flight) now = toTime(Math.min(playLength, toPlay(now) + dt * Number($("speed").value) * DAY));
   follow();
   if (!flyStep(ts)) draw();
   setPos();
@@ -316,7 +340,7 @@ function start() {
 function stop() { playing = false; $("play").textContent = "▶"; $("play").setAttribute("aria-label", "Play"); }
 
 $("play").onclick = () => (playing ? stop() : start());
-$("pos").oninput = () => { stop(); now = first + $("pos").value / 1000 * (last - first); follow(true); draw(); };
+$("pos").oninput = () => { stop(); now = toTime($("pos").value / 1000 * playLength); follow(true); draw(); };
 $("fit").onclick = showAll;
 // The background choice is remembered in this browser.
 try { $("bg").value = localStorage.getItem("timelapse-bg") || "none"; } catch { /* storage off */ }
