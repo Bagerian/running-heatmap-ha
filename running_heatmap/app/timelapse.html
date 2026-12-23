@@ -19,6 +19,8 @@
   select, button.plain { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 6px 10px; border: 0; background: #2b2b2b; color: #eee; cursor: pointer; }
   button.save { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 6px 12px; border: 0; background: var(--accent); color: #111; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
+  .follow { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .follow input { accent-color: var(--accent); width: 15px; height: 15px; }
   .note { font-size: 12px; color: var(--muted); margin: 0; }
   [hidden] { display: none !important; }
   .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
@@ -35,10 +37,11 @@
     <option value="91">3 months a second</option>
     <option value="365">1 year a second</option>
   </select>
-  <button class="plain" id="fit">Fit to home</button>
+  <label class="follow"><input type="checkbox" id="follow" checked> Follow</label>
+  <button class="plain" id="fit">Show all</button>
   <button class="save" id="save">Save video</button>
 </div>
-<p class="note" id="note">Routes appear in the order you did them. New ones glow, older ones fade into the background. Drag to move, scroll to zoom.</p>
+<p class="note" id="note">Routes appear in the order you did them. New ones glow, older ones fade into the background. With Follow on, the view flies to wherever your newest activity is; the small map in the corner shows all your places. Dragging or zooming turns Follow off.</p>
 <script>
 const $ = id => document.getElementById(id);
 const canvas = $("c"), ctx = canvas.getContext("2d");
@@ -49,6 +52,9 @@ let acts = [], colours = {}, first = 0, last = 0, now = 0, playing = false, last
 let view = null;         // {x, y, scale}: mercator units → pixels
 let base = null, baseUpTo = -1;  // faded routes drawn so far, kept between frames
 let recorder = null;
+let places = [], shownPlace = -1, flight = null;
+// Starts closer than this (in map units, about 30 km in Poland) are one place.
+const PLACE_RADIUS = 0.0012;
 
 function merc(lat, lon) {
   const s = Math.sin(lat * Math.PI / 180);
@@ -69,24 +75,85 @@ async function load() {
   const ticks = [];
   for (let y = y0; y <= y1; y += step) ticks.push(y);
   $("ticks").replaceChildren(...ticks.map(y => Object.assign(document.createElement("span"), { textContent: y })));
+  findPlaces();
   resize();
-  fitHome();
+  shownPlace = -1;
+  follow(true);
   setPos();
 }
 
-// Centre on where most routes start, so a trip far away doesn't shrink the rest.
-function fitHome() {
+// Group activities into places by where they start; each place has the box of its routes.
+function findPlaces() {
+  places = [];
+  for (const a of acts) {
+    const [x, y] = a.xy[0];
+    let p = places.find(p => Math.hypot(p.cx - x, p.cy - y) < PLACE_RADIUS);
+    if (!p) { p = { cx: x, cy: y, n: 0, minX: x, maxX: x, minY: y, maxY: y }; places.push(p); }
+    p.cx = (p.cx * p.n + x) / (p.n + 1); p.cy = (p.cy * p.n + y) / (p.n + 1); p.n++;
+    for (const [px, py] of a.xy) {
+      p.minX = Math.min(p.minX, px); p.maxX = Math.max(p.maxX, px);
+      p.minY = Math.min(p.minY, py); p.maxY = Math.max(p.maxY, py);
+    }
+    a.place = places.indexOf(p);
+  }
+}
+
+// The view that shows a box with a margin.
+function viewFor(minX, maxX, minY, maxY) {
   const w = canvas.width, h = canvas.height;
-  const xs = acts.map(a => a.xy[0][0]).sort((a, b) => a - b), ys = acts.map(a => a.xy[0][1]).sort((a, b) => a - b);
-  const cx = xs[xs.length >> 1], cy = ys[ys.length >> 1];
-  const near = acts.filter(a => Math.abs(a.xy[0][0] - cx) < 0.002 && Math.abs(a.xy[0][1] - cy) < 0.002);
-  const pts = (near.length ? near : acts).flatMap(a => a.xy);
-  const minX = Math.min(...pts.map(p => p[0])), maxX = Math.max(...pts.map(p => p[0]));
-  const minY = Math.min(...pts.map(p => p[1])), maxY = Math.max(...pts.map(p => p[1]));
-  const scale = Math.min(w / ((maxX - minX) || 1e-4), h / ((maxY - minY) || 1e-4)) * 0.9;
-  view = { scale, x: (minX + maxX) / 2 - w / 2 / scale, y: (minY + maxY) / 2 - h / 2 / scale };
+  const scale = Math.min(w / Math.max(maxX - minX, 2e-4), h / Math.max(maxY - minY, 2e-4)) * 0.85;
+  return { scale, x: (minX + maxX) / 2 - w / 2 / scale, y: (minY + maxY) / 2 - h / 2 / scale };
+}
+
+// The place of the newest activity shown so far.
+function currentPlace() {
+  let p = acts[0].place;
+  for (const a of acts) { if (a.t > now) break; p = a.place; }
+  return p;
+}
+
+// Fly to the current place, or jump there straight away.
+function follow(jump = false) {
+  if (!$("follow").checked) return;
+  const i = currentPlace();
+  if (i === shownPlace) return;
+  shownPlace = i;
+  const p = places[i], target = viewFor(p.minX, p.maxX, p.minY, p.maxY);
+  if (jump || !view) { view = target; flight = null; reset(); return; }
+  flight = { from: { ...view }, to: target, start: performance.now(), ms: 1400 };
+}
+
+// Smooth move between two views: centre and zoom together, zooming out a little on long hops.
+function flyStep(ts) {
+  if (!flight) return false;
+  const k = Math.min(1, (ts - flight.start) / flight.ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+  const w = canvas.width, h = canvas.height, f = flight.from, t = flight.to;
+  const c0 = [f.x + w / 2 / f.scale, f.y + h / 2 / f.scale], c1 = [t.x + w / 2 / t.scale, t.y + h / 2 / t.scale];
+  const hop = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) * Math.min(f.scale, t.scale) / w;
+  const dip = Math.max(0, Math.log(1 + hop)) * Math.sin(Math.PI * e);
+  const scale = Math.exp(Math.log(f.scale) * (1 - e) + Math.log(t.scale) * e - dip);
+  const cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
+  view = { scale, x: cx - w / 2 / scale, y: cy - h / 2 / scale };
+  reset();
+  if (k >= 1) flight = null;
+  return true;
+}
+
+// Everything at once: all places in one view.
+function showAll() {
+  setFollow(false);
+  view = viewFor(Math.min(...places.map(p => p.minX)), Math.max(...places.map(p => p.maxX)),
+    Math.min(...places.map(p => p.minY)), Math.max(...places.map(p => p.maxY)));
+  flight = null;
   reset();
 }
+
+function setFollow(on) {
+  $("follow").checked = on;
+  if (on) { shownPlace = -1; follow(); if (!playing) requestAnimationFrame(idleFly); }
+}
+// Lets a flight finish while paused.
+function idleFly(ts) { if (!playing && flyStep(ts)) requestAnimationFrame(idleFly); }
 
 function resize() {
   const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -145,6 +212,28 @@ function draw() {
   ctx.fillStyle = "#bbbbbb";
   ctx.font = `400 ${Math.round(13 * dpr)}px system-ui, sans-serif`;
   ctx.fillText(`${count.toLocaleString()} activities · ${Math.round(km).toLocaleString()} km so far`, w - 18 * dpr, 74 * dpr);
+  overview(dpr);
+}
+
+// Small map of all places in the corner, the current one in gold. Only with more than one place.
+function overview(dpr) {
+  if (places.length < 2) return;
+  const bw = 170 * dpr, bh = 110 * dpr, pad = 14 * dpr, x0 = 14 * dpr, y0 = canvas.height - bh - 14 * dpr;
+  ctx.globalAlpha = 0.85; ctx.fillStyle = "#0d0d0d"; ctx.strokeStyle = "#333"; ctx.lineWidth = dpr;
+  ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, 10 * dpr); ctx.fill(); ctx.stroke();
+  const xs = places.map(p => p.cx), ys = places.map(p => p.cy);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const s = Math.min((bw - 2 * pad) / Math.max(maxX - minX, 1e-6), (bh - 2 * pad) / Math.max(maxY - minY, 1e-6));
+  const ox = x0 + (bw - (maxX - minX) * s) / 2, oy = y0 + (bh - (maxY - minY) * s) / 2;
+  const seen = new Set(acts.filter(a => a.t <= now).map(a => a.place)), here = currentPlace();
+  places.forEach((p, i) => {
+    const px = ox + (p.cx - minX) * s, py = oy + (p.cy - minY) * s, r = (2.5 + Math.sqrt(p.n) * 0.8) * dpr;
+    ctx.globalAlpha = seen.has(i) ? 1 : 0.35;
+    ctx.fillStyle = i === here ? "#f0c75e" : "#777";
+    ctx.beginPath(); ctx.arc(px, py, Math.min(r, 9 * dpr), 0, 2 * Math.PI); ctx.fill();
+    if (i === here) { ctx.strokeStyle = "#f0c75e"; ctx.lineWidth = 1.5 * dpr; ctx.beginPath(); ctx.arc(px, py, Math.min(r, 9 * dpr) + 4 * dpr, 0, 2 * Math.PI); ctx.stroke(); }
+  });
+  ctx.globalAlpha = 1;
 }
 
 function setPos() { $("pos").value = Math.round((now - first) / (last - first) * 1000); }
@@ -153,8 +242,11 @@ function frame(ts) {
   if (!playing) return;
   const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
   lastFrame = ts;
-  now = Math.min(last, now + dt * Number($("speed").value) * DAY);
-  draw(); setPos();
+  // Time waits while the view flies to another place, so nothing is missed.
+  if (!flight) now = Math.min(last, now + dt * Number($("speed").value) * DAY);
+  follow();
+  if (!flyStep(ts)) draw();
+  setPos();
   if (now >= last) { stop(); if (recorder) setTimeout(() => recorder.stop(), 1200); return; }
   requestAnimationFrame(frame);
 }
@@ -168,13 +260,14 @@ function start() {
 function stop() { playing = false; $("play").textContent = "▶"; $("play").setAttribute("aria-label", "Play"); }
 
 $("play").onclick = () => (playing ? stop() : start());
-$("pos").oninput = () => { stop(); now = first + $("pos").value / 1000 * (last - first); draw(); };
-$("fit").onclick = fitHome;
+$("pos").oninput = () => { stop(); now = first + $("pos").value / 1000 * (last - first); follow(true); draw(); };
+$("fit").onclick = showAll;
+$("follow").onchange = () => setFollow($("follow").checked);
 window.addEventListener("resize", () => { if (view) { const old = canvas.width; resize(); view.scale *= canvas.width / old || 1; reset(); } });
 
 // Drag to move, wheel or pinch to zoom.
 let drag = null;
-canvas.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.classList.add("drag"); });
+canvas.addEventListener("pointerdown", e => { setFollow(false); flight = null; drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.classList.add("drag"); });
 canvas.addEventListener("pointermove", e => {
   if (!drag || !view) return;
   const dpr = window.devicePixelRatio || 1;
@@ -185,6 +278,7 @@ canvas.addEventListener("pointerup", () => { drag = null; canvas.classList.remov
 canvas.addEventListener("wheel", e => {
   if (!view) return;
   e.preventDefault();
+  setFollow(false); flight = null;
   const dpr = window.devicePixelRatio || 1, r = canvas.getBoundingClientRect();
   const px = (e.clientX - r.left) * dpr, py = (e.clientY - r.top) * dpr;
   const mx = view.x + px / view.scale, my = view.y + py / view.scale;
@@ -208,7 +302,7 @@ $("save").onclick = () => {
     recorder = null; $("save").disabled = false; $("save").textContent = "Save video";
   };
   $("save").disabled = true; $("save").textContent = "Recording…";
-  stop(); now = first; draw();
+  stop(); now = first; shownPlace = -1; follow(true); draw();
   recorder.start();
   setTimeout(start, 300);
 };

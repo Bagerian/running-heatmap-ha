@@ -126,7 +126,6 @@ function card(d) {
     if (sub) text(x + 12, y + 58, 11, 400, sub[1], sub[0]);
   });
   if (d.new_bests) text(W - 26, 46, 12, 700, "#4ade80", `${plural(d.new_bests, "new personal best")}`, { "text-anchor": "end" });
-  text(26, H - 22, 10, 600, "#6a6a6a", "RUNNING HEATMAP", { "letter-spacing": "1.5" });
   return s;
 }
 

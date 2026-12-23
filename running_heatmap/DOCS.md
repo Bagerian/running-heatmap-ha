@@ -61,7 +61,7 @@ The **Year** tab sums up a year: distance, number of activities, time, a small m
 
 ## Time-lapse
 
-The **Time-lapse** tab replays your routes in the order you did them. New routes glow and older ones fade into the background. Press play, drag the slider to any date, pick a speed, and drag or scroll to move around. **Save video** plays it from the start and saves it as a video file (WebM in most browsers). Video recording works in Chrome, Edge and Firefox on a computer.
+The **Time-lapse** tab replays your routes in the order you did them. New routes glow and older ones fade into the background. Press play, drag the slider to any date and pick a speed. With **Follow** on, the view flies to wherever your newest activity is, so trips elsewhere are shown too; the small map in the corner shows all your places. Dragging or scrolling turns Follow off, and **Show all** fits every place in one view. **Save video** plays it from the start and saves it as a video file (WebM in most browsers). Video recording works in Chrome, Edge and Firefox on a computer.
 
 ## Hiding or deleting an activity
 

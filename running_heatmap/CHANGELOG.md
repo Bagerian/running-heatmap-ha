@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.13.1
+
+- Time-lapse follows your activities: the view flies to wherever your newest activity is, so trips to other cities and countries are shown too. A small map in the corner shows all your places, with the current one in gold. **Follow** turns this on and off, and dragging or zooming turns it off. **Show all** fits every place in one view.
+- Year in review: the "RUNNING HEATMAP" text is gone from the card.
+
 ## 2.13.0
 
 - **Year in review**: a new Year tab sums up any year on a card with a small map of your routes, best 5 km against the year before, biggest month, longest run, streak and new personal bests. **Save as picture** saves it as a PNG.
