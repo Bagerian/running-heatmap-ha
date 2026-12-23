@@ -31,6 +31,7 @@
   #card.dragging { cursor: grabbing; }
   .mapbar { display: flex; align-items: center; gap: 6px; margin-top: 8px; max-width: 480px; font-size: 12px; color: var(--muted); }
   .mapbar span { flex: 1; }
+  .cardbox .credit { max-width: 480px; margin-top: 4px; font-size: 10px; color: #6a6a6a; }
   .mapbar button { background: #262626; color: #eee; border: 1px solid #333; border-radius: 8px; padding: 4px 10px; font: inherit; cursor: pointer; min-width: 30px; }
   .mapbar button:hover { background: #303030; }
   .side .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -149,7 +150,6 @@ function card(d) {
 
   text(W - 26, 96, 96, 900, "none", String(d.year), { "text-anchor": "end", stroke: "#f0c75e", "stroke-opacity": 0.53, "stroke-width": 1.5 });
   text(30, 41, 13, 700, "#c9b27a", "MY YEAR OF RUNNING", { "letter-spacing": "3.9" });
-  if (bg) text(W - 30, H - 236, 9, 400, "#bbbbbb", bg.credit, { "text-anchor": "end", "fill-opacity": 0.7 });
 
   // The big numbers at the bottom.
   const km = text(28, 618, 72, 900, "#f0c75e", nf(d.km));
@@ -238,7 +238,9 @@ function cardBox(d) {
   }
   hook();
   const button = (label, title, fn) => { const b = el("button", { type: "button", title, "aria-label": title }, label); b.onclick = fn; return b; };
-  box.append(shown, el("div", { class: "mapbar" },
+  const bg = BASEMAPS[$("bg").value];
+  if (bg) box.append(el("div", { class: "credit" }, `Map: ${bg.credit}`));
+  box.prepend(shown, el("div", { class: "mapbar" },
     el("span", {}, "Drag the map to move it, scroll to zoom"),
     button("−", "Zoom out", () => zoomAt(1 / 1.4)),
     button("+", "Zoom in", () => zoomAt(1.4)),
@@ -254,7 +256,7 @@ function delta(diff) {
 // Map backgrounds. Tiles are copied into the card, so a saved picture has them too.
 const BASEMAPS = {
   dark: { url: (z, x, y) => `https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/${z}/${x}/${y}.png${stadiaKey ? `?api_key=${encodeURIComponent(stadiaKey)}` : ""}`, max: 20, credit: "© Stadia Maps © OpenMapTiles © OpenStreetMap" },
-  topo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: "Tiles © Esri", dim: 0.45 },
+  topo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: "Tiles © Esri" },
 };
 let tilesReady = Promise.resolve(), stadiaKey = "";
 
@@ -319,7 +321,7 @@ function side(d) {
       el("div", { class: "box" }, el("h3", {}, "The year in numbers"), el("div", { class: "facts" },
         fact("Activities", nf(d.count)), fact("Running", `${nf(d.km_runs)} km`), fact("Active days", nf(d.active_days)),
         fact("Time", `${nf(d.hours)} h`), fact("Climbed", `${nf(d.climb_m)} m`), fact("New personal bests", nf(d.new_bests))))),
-    el("p", { class: "note" }, "Save as picture makes a PNG of the card on the left, to keep or send. It is made in your browser."));
+  );
 }
 
 // One square per day, Monday at the top, brighter for longer days.

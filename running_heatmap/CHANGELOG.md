@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.15.4
+
+- Year in review: the topographic map on the card shows its real colours (no grey layer over it).
+- Year in review: the map credit is no longer printed on the card. It is shown in small text under the card instead.
+- Year in review: removed the note about Save as picture.
+
 ## 2.15.3
 
 - Time-lapse: with a map, moving to another place no longer fades to black. The old place dims a little, then fades over into the new one once its map has loaded.
