@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.15.3
+
+- Time-lapse: with a map, moving to another place no longer fades to black. The old place dims a little, then fades over into the new one once its map has loaded.
+- Time-lapse: with No map, the view glides to the next place again (zooming out on long trips), as there is nothing to wait for.
+- Time-lapse: the small map in the corner now shows the map background.
+
 ## 2.15.2
 
 - Time-lapse: moving to another place is now a fade instead of a flight. The picture fades to black, waits until the new place's map has loaded (at most 3 seconds) and fades back in. The date and totals stay visible.

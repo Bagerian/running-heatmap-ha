@@ -46,7 +46,7 @@
   <button class="plain" id="fit">Show all</button>
   <button class="save" id="save">Save video</button>
 </div>
-<p class="note" id="note">Routes appear in the order you did them. New ones glow, older ones fade into the background. With Follow on, the view fades over to wherever your newest activity is; the small map in the corner shows all your places. Dragging or zooming turns Follow off.</p>
+<p class="note" id="note">Routes appear in the order you did them. New ones glow, older ones fade into the background. With Follow on, the view moves to wherever your newest activity is; the small map in the corner shows all your places. Dragging or zooming turns Follow off.</p>
 <script>
 const $ = id => document.getElementById(id);
 const canvas = $("c"), ctx = canvas.getContext("2d");
@@ -151,24 +151,24 @@ function preload(v) {
   return ready;
 }
 
-// Tiles under the current view. Where a sharp tile isn't loaded yet, the one a level up stands in.
-function drawTiles(w, h) {
-  const need = tilesFor(view, w, h);
+// Tiles under a view, drawn into the rectangle (left, top, w, h) of the canvas.
+// Where a sharp tile isn't loaded yet, the one a level up stands in.
+function paintTiles(v, left, top, w, h) {
+  const need = tilesFor(v, w, h);
   if (!need) return;
   const { bg, z, n, size } = need;
   ctx.globalAlpha = 1;
   for (const { tx, ty } of need.tiles) {
-    {
-      const x = (tx / n - view.x) * view.scale, y = (ty / n - view.y) * view.scale;
-      const img = tile(bg, z, ((tx % n) + n) % n, ty);
-      if (img) { ctx.drawImage(img, x, y, size + 0.5, size + 0.5); continue; }
-      if (z === 0) continue;
-      const up = tile(bg, z - 1, ((Math.floor(tx / 2) % (n / 2)) + n / 2) % (n / 2), Math.floor(ty / 2));
-      if (up) ctx.drawImage(up, (tx % 2 + 2) % 2 * 128, (ty % 2) * 128, 128, 128, x, y, size + 0.5, size + 0.5);
-    }
+    const x = left + (tx / n - v.x) * v.scale, y = top + (ty / n - v.y) * v.scale;
+    const img = tile(bg, z, ((tx % n) + n) % n, ty);
+    if (img) { ctx.drawImage(img, x, y, size + 0.5, size + 0.5); continue; }
+    if (z === 0) continue;
+    const up = tile(bg, z - 1, ((Math.floor(tx / 2) % (n / 2)) + n / 2) % (n / 2), Math.floor(ty / 2));
+    if (up) ctx.drawImage(up, (tx % 2 + 2) % 2 * 128, (ty % 2) * 128, 128, 128, x, y, size + 0.5, size + 0.5);
   }
-  if (bg.dim) { ctx.fillStyle = `rgba(0, 0, 0, ${bg.dim})`; ctx.fillRect(0, 0, w, h); }
+  if (bg.dim) { ctx.fillStyle = `rgba(0, 0, 0, ${bg.dim})`; ctx.fillRect(left, top, w, h); }
 }
+function drawTiles(w, h) { paintTiles(view, 0, 0, w, h); }
 // Starts closer than this (in map units, about 30 km in Poland) are one place.
 const PLACE_RADIUS = 0.0012;
 
@@ -271,27 +271,60 @@ function follow(jump = false) {
   shownPlace = i;
   const p = places[i], target = viewFor(p.minX, p.maxX, p.minY, p.maxY);
   if (jump || !view) { view = target; flight = null; reset(); return; }
-  // Teleport: fade out, move, wait until the new place's map is in, fade in.
-  preload(target);
-  flight = { phase: "out", start: performance.now(), to: target };
+  if (BASEMAPS[$("bg").value]) {
+    // With a map: dim softly, wait until the new place's map is in, then cross-fade to it.
+    preload(target);
+    flight = { phase: "dim", start: performance.now(), to: target };
+  } else {
+    // Without a map nothing has to load, so the view glides there.
+    flight = { phase: "fly", start: performance.now(), from: { ...view }, to: target, ms: glideMs(view, target) };
+  }
 }
 
-// One step of a teleport. Time waits until it is over, so nothing is missed.
-const FADE_OUT_MS = 350, FADE_IN_MS = 450;
+// Longer trips get longer glides: about 1.7 s for 100 km, 2.2 s for 1000 km, 2.8 s across an ocean.
+function glideMs(a, b) {
+  const w = canvas.width, h = canvas.height;
+  const c0 = [a.x + w / 2 / a.scale, a.y + h / 2 / a.scale], c1 = [b.x + w / 2 / b.scale, b.y + h / 2 / b.scale];
+  const km = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) * 40075 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * c1[1]))));
+  return 1200 + 600 * Math.log10(1 + km / 20);
+}
+
+// One step of a move to another place. Time waits until it is over, so nothing is missed.
+const DIM_MS = 300, CROSS_MS = 600, SOFT = 0.4;
+let ghost = null;
 function flyStep(ts) {
   if (!flight) return false;
   const f = flight;
-  let veil = 1;
-  if (f.phase === "out") {
-    veil = Math.min(1, (ts - f.start) / FADE_OUT_MS);
-    if (veil >= 1) { view = f.to; base = null; baseUpTo = -1; f.phase = "wait"; f.start = ts; }
-  } else if (f.phase === "wait") {
-    if (preload(view) || ts - f.start > MAX_WAIT_MS) { f.phase = "in"; f.start = ts; }
-  } else {
-    veil = 1 - Math.min(1, (ts - f.start) / FADE_IN_MS);
-    if (veil <= 0) flight = null;
+  if (f.phase === "fly") {
+    const k = Math.min(1, (ts - f.start) / f.ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    const w = canvas.width, h = canvas.height, a = f.from, b = f.to;
+    const c0 = [a.x + w / 2 / a.scale, a.y + h / 2 / a.scale], c1 = [b.x + w / 2 / b.scale, b.y + h / 2 / b.scale];
+    const hop = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) * Math.min(a.scale, b.scale) / w;
+    const dip = Math.max(0, Math.log(1 + hop)) * Math.sin(Math.PI * e);   // zoom out on the way
+    const scale = Math.exp(Math.log(a.scale) * (1 - e) + Math.log(b.scale) * e - dip);
+    const cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
+    view = { scale, x: cx - w / 2 / scale, y: cy - h / 2 / scale };
+    base = null; baseUpTo = -1;
+    draw();
+    if (k >= 1) flight = null;
+    return true;
   }
-  draw(veil);
+  if (f.phase === "dim") {
+    const k = Math.min(1, (ts - f.start) / DIM_MS);
+    draw({ dim: SOFT * k });
+    if (k >= 1 && (preload(f.to) || ts - f.start > DIM_MS + MAX_WAIT_MS)) {
+      // Keep a picture of the dimmed old place, then show the new one underneath it.
+      draw({ dim: SOFT, noText: true });
+      ghost = document.createElement("canvas"); ghost.width = canvas.width; ghost.height = canvas.height;
+      ghost.getContext("2d").drawImage(canvas, 0, 0);
+      view = f.to; base = null; baseUpTo = -1;
+      f.phase = "cross"; f.start = ts;
+    }
+    return true;
+  }
+  const k = Math.min(1, (ts - f.start) / CROSS_MS);
+  draw({ ghostAlpha: 1 - k });
+  if (k >= 1) { flight = null; ghost = null; }
   return true;
 }
 
@@ -331,7 +364,7 @@ function path(c, a, alpha, width) {
   c.stroke();
 }
 
-function draw(veil = 0) {
+function draw({ dim = 0, ghostAlpha = 0, noText = false } = {}) {
   if (!view) return;
   const w = canvas.width, h = canvas.height, dpr = window.devicePixelRatio || 1;
   const glowFrom = now - GLOW_DAYS * DAY;
@@ -361,8 +394,10 @@ function draw(veil = 0) {
     path(ctx, acts[i], 0.5 + 0.5 * fresh, 2.2 * dpr);  // line
     count++; km += acts[i].km;
   }
-  // During a teleport the map fades to black; the date and totals stay.
-  if (veil > 0) { ctx.globalAlpha = veil; ctx.fillStyle = "#0c0c0c"; ctx.fillRect(0, 0, w, h); }
+  // Moving to another place: the old place dims softly, then fades over into the new one.
+  if (dim > 0) { ctx.globalAlpha = dim; ctx.fillStyle = "#2a2e36"; ctx.fillRect(0, 0, w, h); }
+  if (ghost && ghostAlpha > 0) { ctx.globalAlpha = ghostAlpha; ctx.drawImage(ghost, 0, 0); }
+  if (noText) { ctx.globalAlpha = 1; return; }
   // Date and totals, part of the picture so a saved video has them too.
   ctx.globalAlpha = 1;
   ctx.textAlign = "right";
@@ -387,11 +422,19 @@ function overview(dpr) {
   if (places.length < 2) return;
   const bw = 170 * dpr, bh = 110 * dpr, pad = 14 * dpr, x0 = 14 * dpr, y0 = canvas.height - bh - 14 * dpr;
   ctx.globalAlpha = 0.85; ctx.fillStyle = "#0d0d0d"; ctx.strokeStyle = "#333"; ctx.lineWidth = dpr;
-  ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, 10 * dpr); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, 10 * dpr); ctx.fill();
   const xs = places.map(p => p.cx), ys = places.map(p => p.cy);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const s = Math.min((bw - 2 * pad) / Math.max(maxX - minX, 1e-6), (bh - 2 * pad) / Math.max(maxY - minY, 1e-6));
   const ox = x0 + (bw - (maxX - minX) * s) / 2, oy = y0 + (bh - (maxY - minY) * s) / 2;
+  // The same map background, small, under the dots.
+  if (BASEMAPS[$("bg").value]) {
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, 10 * dpr); ctx.clip();
+    paintTiles({ x: minX - (ox - x0) / s, y: minY - (oy - y0) / s, scale: s }, x0, y0, bw, bh);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1; ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, 10 * dpr); ctx.stroke();
   const seen = new Set(acts.filter(a => a.t <= now).map(a => a.place)), here = currentPlace();
   places.forEach((p, i) => {
     const px = ox + (p.cx - minX) * s, py = oy + (p.cy - minY) * s, r = (2.5 + Math.sqrt(p.n) * 0.8) * dpr;
