@@ -10,9 +10,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from heatmap import records
-from heatmap.config import DATA_ROOT
 from heatmap.effort_stats import DISTANCES
-from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
 from heatmap.route_store import read_route
 
