@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.15.1
+
+- Time-lapse: smoother trips between cities and countries. The next place's map loads ahead of time, the playback waits after a flight until the map is in (at most 3 seconds), every place stays on screen for at least 2 seconds, and flights to faraway places take a little longer.
+
 ## 2.15.0
 
 - Year in review: move and zoom the map on the card. Drag it, scroll or use the − and + buttons; **Reset** fits all routes again. Each year remembers its view, and Save as picture saves what you see.

@@ -95,6 +95,7 @@ function tile(bg, z, x, y) {
     img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => { if (!playing) draw(); };
+    img.onerror = () => { img.failed = true; };
     img.src = url;
     tileCache.set(url, img);
     if (tileCache.size > 600) tileCache.delete(tileCache.keys().next().value);
@@ -102,16 +103,42 @@ function tile(bg, z, x, y) {
   return img.complete && img.naturalWidth ? img : null;
 }
 
+// The tiles a view needs: zoom level, and each tile's place on the canvas.
+function tilesFor(v, w, h) {
+  const bg = BASEMAPS[$("bg").value];
+  if (!bg) return null;
+  const dpr = window.devicePixelRatio || 1;
+  const z = Math.max(0, Math.min(bg.max, Math.round(Math.log2(v.scale / 256 / dpr))));
+  const n = 2 ** z, out = [];
+  for (let tx = Math.floor(v.x * n); tx <= Math.floor((v.x + w / v.scale) * n); tx++) {
+    for (let ty = Math.max(0, Math.floor(v.y * n)); ty <= Math.min(n - 1, Math.floor((v.y + h / v.scale) * n)); ty++) {
+      out.push({ tx, ty, x: ((tx % n) + n) % n, y: ty });
+    }
+  }
+  return { bg, z, n, size: v.scale / n, tiles: out };
+}
+
+// Start loading a view's tiles, and say whether they are all in (or failed).
+function preload(v) {
+  const need = tilesFor(v, canvas.width, canvas.height);
+  if (!need) return true;
+  let ready = true;
+  for (const t of need.tiles) {
+    tile(need.bg, need.z, t.x, t.y);
+    const img = tileCache.get(need.bg.url(need.z, t.x, t.y));
+    if (img && !img.failed && !(img.complete && img.naturalWidth)) ready = false;
+  }
+  return ready;
+}
+
 // Tiles under the current view. Where a sharp tile isn't loaded yet, the one a level up stands in.
 function drawTiles(w, h) {
-  const bg = BASEMAPS[$("bg").value];
-  if (!bg) return;
-  const dpr = window.devicePixelRatio || 1;
-  const z = Math.max(0, Math.min(bg.max, Math.round(Math.log2(view.scale / 256 / dpr))));
-  const n = 2 ** z, size = view.scale / n;
+  const need = tilesFor(view, w, h);
+  if (!need) return;
+  const { bg, z, n, size } = need;
   ctx.globalAlpha = 1;
-  for (let tx = Math.floor(view.x * n); tx <= Math.floor((view.x + w / view.scale) * n); tx++) {
-    for (let ty = Math.max(0, Math.floor(view.y * n)); ty <= Math.min(n - 1, Math.floor((view.y + h / view.scale) * n)); ty++) {
+  for (const { tx, ty } of need.tiles) {
+    {
       const x = (tx / n - view.x) * view.scale, y = (ty / n - view.y) * view.scale;
       const img = tile(bg, z, ((tx % n) + n) % n, ty);
       if (img) { ctx.drawImage(img, x, y, size + 0.5, size + 0.5); continue; }
@@ -147,6 +174,7 @@ async function load() {
   for (let y = y0; y <= y1; y += step) ticks.push(y);
   $("ticks").replaceChildren(...ticks.map(y => Object.assign(document.createElement("span"), { textContent: y })));
   findPlaces();
+  findVisits();
   resize();
   shownPlace = -1;
   follow(true);
@@ -176,6 +204,42 @@ function viewFor(minX, maxX, minY, maxY) {
   return { scale, x: (minX + maxX) / 2 - w / 2 / scale, y: (minY + maxY) / 2 - h / 2 / scale };
 }
 
+// Visits: activities in a row at the same place. Each visit gets a minimum time on screen.
+const MIN_STAY_S = 2, MAX_WAIT_MS = 3000;
+let visits = [], hold = null;
+function findVisits() {
+  visits = [];
+  for (const a of acts) {
+    const v = visits[visits.length - 1];
+    if (v && v.place === a.place) continue;
+    visits.push({ place: a.place, t: a.t });
+  }
+  visits.forEach((v, i) => { v.end = i + 1 < visits.length ? visits[i + 1].t : last; });
+}
+function visitAt(t) {
+  let i = 0;
+  while (i + 1 < visits.length && visits[i + 1].t <= t) i++;
+  return i;
+}
+// How fast time runs now: slower during a short visit, so it is on screen at least MIN_STAY_S.
+function rate() {
+  const perSecond = Number($("speed").value) * DAY;
+  if (!$("follow").checked || places.length < 2) return perSecond;
+  const v = visits[visitAt(now)];
+  const length = toPlay(v.end) - toPlay(v.t);
+  return Math.min(perSecond, length / MIN_STAY_S);
+}
+// While at one place, load the map of the next one so it's ready on arrival.
+let preloaded = -1;
+function preloadNext() {
+  if (!BASEMAPS[$("bg").value] || !$("follow").checked) return;
+  const i = visitAt(now) + 1;
+  if (i >= visits.length || i === preloaded) return;
+  preloaded = i;
+  const p = places[visits[i].place];
+  preload(viewFor(p.minX, p.maxX, p.minY, p.maxY));
+}
+
 // The place of the newest activity shown so far.
 function currentPlace() {
   let p = acts[0].place;
@@ -191,7 +255,12 @@ function follow(jump = false) {
   shownPlace = i;
   const p = places[i], target = viewFor(p.minX, p.maxX, p.minY, p.maxY);
   if (jump || !view) { view = target; flight = null; reset(); return; }
-  flight = { from: { ...view }, to: target, start: performance.now(), ms: 1400 };
+  // Longer trips get longer flights: about 1.7 s for 100 km, 2.2 s for 1000 km, 2.8 s across an ocean.
+  const w = canvas.width, h = canvas.height;
+  const c0 = [view.x + w / 2 / view.scale, view.y + h / 2 / view.scale], c1 = [target.x + w / 2 / target.scale, target.y + h / 2 / target.scale];
+  const km = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) * 40075 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * c1[1]))));
+  preload(target);
+  flight = { from: { ...view }, to: target, start: performance.now(), ms: 1200 + 600 * Math.log10(1 + km / 20) };
 }
 
 // Smooth move between two views: centre and zoom together, zooming out a little on long hops.
@@ -206,7 +275,7 @@ function flyStep(ts) {
   const cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
   view = { scale, x: cx - w / 2 / scale, y: cy - h / 2 / scale };
   reset();
-  if (k >= 1) flight = null;
+  if (k >= 1) { flight = null; hold = { start: ts }; }
   return true;
 }
 
@@ -322,9 +391,11 @@ function frame(ts) {
   if (!playing) return;
   const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
   lastFrame = ts;
-  // Time waits while the view flies to another place, so nothing is missed.
-  if (!flight) now = toTime(Math.min(playLength, toPlay(now) + dt * Number($("speed").value) * DAY));
+  // Time waits while the view flies to another place, and after landing until its map is in.
+  if (hold && (preload(view) || ts - hold.start > MAX_WAIT_MS)) hold = null;
+  if (!flight && !hold) now = toTime(Math.min(playLength, toPlay(now) + dt * rate()));
   follow();
+  preloadNext();
   if (!flyStep(ts)) draw();
   setPos();
   if (now >= last) { stop(); if (recorder) setTimeout(() => recorder.stop(), 1200); return; }
