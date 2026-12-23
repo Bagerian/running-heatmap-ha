@@ -15,7 +15,8 @@
   #play { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: #111; font-size: 15px; font-weight: 900; cursor: pointer; flex: none; }
   .slider { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
   input[type=range] { width: 100%; accent-color: var(--gold); }
-  .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .ticks { position: relative; height: 14px; margin: 0 8px; font-size: 11px; color: var(--muted); }
+  .ticks span { position: absolute; top: 0; white-space: nowrap; }
   select, button.plain { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 6px 10px; border: 0; background: #2b2b2b; color: #eee; cursor: pointer; }
   button.save { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 6px 12px; border: 0; background: var(--accent); color: #111; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
@@ -45,7 +46,7 @@
   <button class="plain" id="fit">Show all</button>
   <button class="save" id="save">Save video</button>
 </div>
-<p class="note" id="note">Routes appear in the order you did them. New ones glow, older ones fade into the background. With Follow on, the view flies to wherever your newest activity is; the small map in the corner shows all your places. Dragging or zooming turns Follow off.</p>
+<p class="note" id="note">Routes appear in the order you did them. New ones glow, older ones fade into the background. With Follow on, the view fades over to wherever your newest activity is; the small map in the corner shows all your places. Dragging or zooming turns Follow off.</p>
 <script>
 const $ = id => document.getElementById(id);
 const canvas = $("c"), ctx = canvas.getContext("2d");
@@ -65,6 +66,25 @@ const BASEMAPS = {
 };
 const tileCache = new Map();
 let stadiaKey = "";
+
+// Year labels under the slider, each where its year starts on the timeline (empty months are skipped,
+// so years aren't evenly spaced). Labels too close to the one before are left out.
+function yearTicks() {
+  const out = [];
+  let lastAt = -1;
+  for (let y = new Date(first).getFullYear(); y <= new Date(last).getFullYear(); y++) {
+    const from = toPlay(Math.max(first, new Date(y, 0, 1).getTime())), to = toPlay(Math.min(last, new Date(y + 1, 0, 1).getTime()));
+    if (to <= from) continue;                       // nothing that year
+    const at = from / playLength * 100;
+    if (lastAt >= 0 && at - lastAt < 8) continue;
+    lastAt = at;
+    const span = document.createElement("span");
+    span.textContent = y;
+    span.style.left = `${at}%`;
+    out.push(span);
+  }
+  $("ticks").replaceChildren(...out);
+}
 
 // Months without activities are skipped: the timeline is made of the months you were active.
 let spans = [], playLength = 0;
@@ -168,11 +188,7 @@ async function load() {
   first = acts[0].t - DAY; last = acts[acts.length - 1].t + DAY;
   findSpans();
   now = last;
-  const y0 = new Date(first).getFullYear(), y1 = new Date(last).getFullYear();
-  const step = Math.max(1, Math.ceil((y1 - y0) / 6));
-  const ticks = [];
-  for (let y = y0; y <= y1; y += step) ticks.push(y);
-  $("ticks").replaceChildren(...ticks.map(y => Object.assign(document.createElement("span"), { textContent: y })));
+  yearTicks();
   findPlaces();
   findVisits();
   resize();
@@ -206,7 +222,7 @@ function viewFor(minX, maxX, minY, maxY) {
 
 // Visits: activities in a row at the same place. Each visit gets a minimum time on screen.
 const MIN_STAY_S = 2, MAX_WAIT_MS = 3000;
-let visits = [], hold = null;
+let visits = [];
 function findVisits() {
   visits = [];
   for (const a of acts) {
@@ -255,27 +271,27 @@ function follow(jump = false) {
   shownPlace = i;
   const p = places[i], target = viewFor(p.minX, p.maxX, p.minY, p.maxY);
   if (jump || !view) { view = target; flight = null; reset(); return; }
-  // Longer trips get longer flights: about 1.7 s for 100 km, 2.2 s for 1000 km, 2.8 s across an ocean.
-  const w = canvas.width, h = canvas.height;
-  const c0 = [view.x + w / 2 / view.scale, view.y + h / 2 / view.scale], c1 = [target.x + w / 2 / target.scale, target.y + h / 2 / target.scale];
-  const km = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) * 40075 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * c1[1]))));
+  // Teleport: fade out, move, wait until the new place's map is in, fade in.
   preload(target);
-  flight = { from: { ...view }, to: target, start: performance.now(), ms: 1200 + 600 * Math.log10(1 + km / 20) };
+  flight = { phase: "out", start: performance.now(), to: target };
 }
 
-// Smooth move between two views: centre and zoom together, zooming out a little on long hops.
+// One step of a teleport. Time waits until it is over, so nothing is missed.
+const FADE_OUT_MS = 350, FADE_IN_MS = 450;
 function flyStep(ts) {
   if (!flight) return false;
-  const k = Math.min(1, (ts - flight.start) / flight.ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-  const w = canvas.width, h = canvas.height, f = flight.from, t = flight.to;
-  const c0 = [f.x + w / 2 / f.scale, f.y + h / 2 / f.scale], c1 = [t.x + w / 2 / t.scale, t.y + h / 2 / t.scale];
-  const hop = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) * Math.min(f.scale, t.scale) / w;
-  const dip = Math.max(0, Math.log(1 + hop)) * Math.sin(Math.PI * e);
-  const scale = Math.exp(Math.log(f.scale) * (1 - e) + Math.log(t.scale) * e - dip);
-  const cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
-  view = { scale, x: cx - w / 2 / scale, y: cy - h / 2 / scale };
-  reset();
-  if (k >= 1) { flight = null; hold = { start: ts }; }
+  const f = flight;
+  let veil = 1;
+  if (f.phase === "out") {
+    veil = Math.min(1, (ts - f.start) / FADE_OUT_MS);
+    if (veil >= 1) { view = f.to; base = null; baseUpTo = -1; f.phase = "wait"; f.start = ts; }
+  } else if (f.phase === "wait") {
+    if (preload(view) || ts - f.start > MAX_WAIT_MS) { f.phase = "in"; f.start = ts; }
+  } else {
+    veil = 1 - Math.min(1, (ts - f.start) / FADE_IN_MS);
+    if (veil <= 0) flight = null;
+  }
+  draw(veil);
   return true;
 }
 
@@ -315,7 +331,7 @@ function path(c, a, alpha, width) {
   c.stroke();
 }
 
-function draw() {
+function draw(veil = 0) {
   if (!view) return;
   const w = canvas.width, h = canvas.height, dpr = window.devicePixelRatio || 1;
   const glowFrom = now - GLOW_DAYS * DAY;
@@ -345,6 +361,8 @@ function draw() {
     path(ctx, acts[i], 0.5 + 0.5 * fresh, 2.2 * dpr);  // line
     count++; km += acts[i].km;
   }
+  // During a teleport the map fades to black; the date and totals stay.
+  if (veil > 0) { ctx.globalAlpha = veil; ctx.fillStyle = "#0c0c0c"; ctx.fillRect(0, 0, w, h); }
   // Date and totals, part of the picture so a saved video has them too.
   ctx.globalAlpha = 1;
   ctx.textAlign = "right";
@@ -391,9 +409,13 @@ function frame(ts) {
   if (!playing) return;
   const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
   lastFrame = ts;
-  // Time waits while the view flies to another place, and after landing until its map is in.
-  if (hold && (preload(view) || ts - hold.start > MAX_WAIT_MS)) hold = null;
-  if (!flight && !hold) now = toTime(Math.min(playLength, toPlay(now) + dt * rate()));
+  // Time waits during a teleport to another place.
+  if (!flight) {
+    // Stop exactly where the next visit starts, so its slower pace counts from its first activity.
+    const next = visits[visitAt(now) + 1], stopAt = next && $("follow").checked ? toPlay(next.t) : playLength;
+    const p = toPlay(now);
+    now = toTime(Math.min(p < stopAt ? stopAt : playLength, p + dt * rate()));
+  }
   follow();
   preloadNext();
   if (!flyStep(ts)) draw();

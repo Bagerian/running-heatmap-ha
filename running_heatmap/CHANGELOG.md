@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.15.2
+
+- Time-lapse: moving to another place is now a fade instead of a flight. The picture fades to black, waits until the new place's map has loaded (at most 3 seconds) and fades back in. The date and totals stay visible.
+- Time-lapse: the year labels under the slider now sit where each year starts, so they match the date on the map now that empty months are skipped.
+- Time-lapse: a short visit now always gets its full 2 seconds on screen.
+
 ## 2.15.1
 
 - Time-lapse: smoother trips between cities and countries. The next place's map loads ahead of time, the playback waits after a flight until the map is in (at most 3 seconds), every place stays on screen for at least 2 seconds, and flights to faraway places take a little longer.
