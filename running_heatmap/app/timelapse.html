@@ -37,6 +37,11 @@
     <option value="91">3 months a second</option>
     <option value="365">1 year a second</option>
   </select>
+  <select id="bg" aria-label="Background">
+    <option value="none">No map</option>
+    <option value="dark">Dark map</option>
+    <option value="topo">Topo map</option>
+  </select>
   <label class="follow"><input type="checkbox" id="follow" checked> Follow</label>
   <button class="plain" id="fit">Show all</button>
   <button class="save" id="save">Save video</button>
@@ -53,6 +58,48 @@ let view = null;         // {x, y, scale}: mercator units → pixels
 let base = null, baseUpTo = -1;  // faded routes drawn so far, kept between frames
 let recorder = null;
 let places = [], shownPlace = -1, flight = null;
+
+// Map backgrounds. Loaded so the canvas can still be recorded as a video.
+const BASEMAPS = {
+  dark: { url: (z, x, y) => `https://${"abcd"[(x + y) % 4]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`, max: 19, credit: "© OpenStreetMap contributors © CARTO" },
+  topo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: "Tiles © Esri", dim: 0.45 },
+};
+const tileCache = new Map();
+
+function tile(bg, z, x, y) {
+  const url = bg.url(z, x, y);
+  let img = tileCache.get(url);
+  if (!img) {
+    img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => { if (!playing) draw(); };
+    img.src = url;
+    tileCache.set(url, img);
+    if (tileCache.size > 600) tileCache.delete(tileCache.keys().next().value);
+  }
+  return img.complete && img.naturalWidth ? img : null;
+}
+
+// Tiles under the current view. Where a sharp tile isn't loaded yet, the one a level up stands in.
+function drawTiles(w, h) {
+  const bg = BASEMAPS[$("bg").value];
+  if (!bg) return;
+  const dpr = window.devicePixelRatio || 1;
+  const z = Math.max(0, Math.min(bg.max, Math.round(Math.log2(view.scale / 256 / dpr))));
+  const n = 2 ** z, size = view.scale / n;
+  ctx.globalAlpha = 1;
+  for (let tx = Math.floor(view.x * n); tx <= Math.floor((view.x + w / view.scale) * n); tx++) {
+    for (let ty = Math.max(0, Math.floor(view.y * n)); ty <= Math.min(n - 1, Math.floor((view.y + h / view.scale) * n)); ty++) {
+      const x = (tx / n - view.x) * view.scale, y = (ty / n - view.y) * view.scale;
+      const img = tile(bg, z, ((tx % n) + n) % n, ty);
+      if (img) { ctx.drawImage(img, x, y, size + 0.5, size + 0.5); continue; }
+      if (z === 0) continue;
+      const up = tile(bg, z - 1, ((Math.floor(tx / 2) % (n / 2)) + n / 2) % (n / 2), Math.floor(ty / 2));
+      if (up) ctx.drawImage(up, (tx % 2 + 2) % 2 * 128, (ty % 2) * 128, 128, 128, x, y, size + 0.5, size + 0.5);
+    }
+  }
+  if (bg.dim) { ctx.fillStyle = `rgba(0, 0, 0, ${bg.dim})`; ctx.fillRect(0, 0, w, h); }
+}
 // Starts closer than this (in map units, about 30 km in Poland) are one place.
 const PLACE_RADIUS = 0.0012;
 
@@ -193,6 +240,8 @@ function draw() {
 
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#151515"; ctx.fillRect(0, 0, w, h);
+  drawTiles(w, h);
+  ctx.globalAlpha = 1;
   ctx.drawImage(base, 0, 0);
   ctx.lineJoin = ctx.lineCap = "round";
   let count = upTo + 1, km = 0;
@@ -213,6 +262,13 @@ function draw() {
   ctx.font = `400 ${Math.round(13 * dpr)}px system-ui, sans-serif`;
   ctx.fillText(`${count.toLocaleString()} activities · ${Math.round(km).toLocaleString()} km so far`, w - 18 * dpr, 74 * dpr);
   overview(dpr);
+  const bg = BASEMAPS[$("bg").value];
+  if (bg) {
+    ctx.globalAlpha = 0.8; ctx.fillStyle = "#ddd"; ctx.textAlign = "right";
+    ctx.font = `400 ${Math.round(10 * dpr)}px system-ui, sans-serif`;
+    ctx.fillText(bg.credit, w - 10 * dpr, h - 10 * dpr);
+    ctx.globalAlpha = 1;
+  }
 }
 
 // Small map of all places in the corner, the current one in gold. Only with more than one place.
@@ -262,6 +318,12 @@ function stop() { playing = false; $("play").textContent = "▶"; $("play").setA
 $("play").onclick = () => (playing ? stop() : start());
 $("pos").oninput = () => { stop(); now = first + $("pos").value / 1000 * (last - first); follow(true); draw(); };
 $("fit").onclick = showAll;
+// The background choice is remembered in this browser.
+try { $("bg").value = localStorage.getItem("timelapse-bg") || "none"; } catch { /* storage off */ }
+$("bg").onchange = () => {
+  try { localStorage.setItem("timelapse-bg", $("bg").value); } catch { /* storage off */ }
+  draw();
+};
 $("follow").onchange = () => setFollow($("follow").checked);
 window.addEventListener("resize", () => { if (view) { const old = canvas.width; resize(); view.scale *= canvas.width / old || 1; reset(); } });
 

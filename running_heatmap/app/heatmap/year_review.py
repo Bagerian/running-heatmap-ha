@@ -7,8 +7,11 @@ from datetime import date
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from heatmap import places as places_
 from heatmap import records
+from heatmap.config import DATA_ROOT
 from heatmap.effort_stats import DISTANCES
+from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
 from heatmap.route_store import read_route
 
@@ -46,6 +49,10 @@ def build(config: Config, year: int | None = None) -> dict:
         "types": sorted(counts.items(), key=lambda kv: -kv[1]),
         "active_days": len(days),
         "months": [round(m, 1) for m in months],
+        "months_before": _months(acts, year - 1),
+        "days": {d.isoformat(): round(km, 1) for d, km in _per_day(this).items()},
+        "start_hours": _hours(this),
+        "places": _places(config, this),
         "biggest_month": {"month": biggest + 1, "km": round(months[biggest], 1)} if this else None,
         "streak": records._longest_streak(days, timedelta(days=1)),  # noqa: SLF001
         "longest": _longest(runs),
@@ -54,6 +61,50 @@ def build(config: Config, year: int | None = None) -> dict:
         "routes": _routes(config, this),
         "colours": records.build_colours(),
     }
+
+
+def _months(acts: list[dict], year: int) -> list[float] | None:
+    """Distance per month of another year, or None when there were no activities."""
+    months = [0.0] * 12
+    for a in acts:
+        if a["day"].year == year:
+            months[a["day"].month - 1] += a["km"]
+    return [round(m, 1) for m in months] if any(months) else None
+
+
+def _per_day(acts: list[dict]) -> dict:
+    days: dict = defaultdict(float)
+    for a in acts:
+        days[a["day"]] += a["km"]
+    return days
+
+
+def _hours(acts: list[dict]) -> list[int]:
+    """How many activities started in each hour of the day."""
+    hours = [0] * 24
+    for a in acts:
+        hours[a["start"].hour] += 1
+    return hours
+
+
+def _places(config: Config, acts: list[dict]) -> list[dict]:
+    """Where the activities were, most first: name, count and distance."""
+    store = RouteStore(config.route_dir())
+    with_start = [(a, store.start(a["route"])) for a in acts if store.state(a["route"]) == OK]
+    index = places_.group([(s[0], s[1]) for _, s in with_start])
+    groups: dict[int, dict] = {}
+    for (a, s), i in zip(with_start, index, strict=True):
+        g = groups.setdefault(i, {"lat": s[0], "lon": s[1], "names": [], "count": 0, "km": 0.0})
+        g["names"].append(a["name"])
+        g["count"] += 1
+        g["km"] += a["km"]
+    ranked = sorted(groups.values(), key=lambda g: -g["count"])
+    places_.name_places(ranked[:8], DATA_ROOT / "place_names.json")
+    return [
+        {"name": g.get("name") or f"Place {i + 1}", "count": g["count"], "km": round(g["km"], 1),
+         "lat": round(g["lat"], 3), "lon": round(g["lon"], 3)}
+        for i, g in enumerate(ranked[:8])
+    ]  # fmt: skip
 
 
 def _longest(runs: list[dict]) -> dict | None:

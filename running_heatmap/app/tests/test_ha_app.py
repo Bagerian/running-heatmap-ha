@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import io
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ import pandas as pd
 import ha_options
 from heatmap import activities
 from heatmap import admin
+from heatmap import places
 from heatmap import year_review
 from heatmap import effort_stats
 from heatmap import import_check
@@ -581,3 +583,30 @@ class GoalAndYearTests(unittest.TestCase):
         self.assertEqual(y["new_bests"], 1)  # only 2 May beat the best so far
         self.assertEqual(y["streak"]["count"], 2)
         self.assertEqual(dict(y["types"]), {"Run": 2, "Walk": 1})
+        self.assertEqual(y["months_before"][5], 5)
+        self.assertEqual(y["days"]["2026-05-02"], 7)
+        self.assertEqual(sum(y["start_hours"]), 3)
+
+    def test_place_names(self) -> None:
+        self.assertEqual(places.town_from_name("Kępno Chodzenie"), "Kępno")
+        self.assertEqual(places.town_from_name("Grabów nad Prosną Chodzenie"), "Grabów nad Prosną")
+        self.assertEqual(places.town_from_name("Wrocław Running"), "Wrocław")
+        self.assertIsNone(places.town_from_name("Poranny bieg, 63"))
+        self.assertIsNone(places.town_from_name("Morning Run"))
+        self.assertIsNone(places.town_from_name("Bieg"))
+        # Kępno and Grabów (~30 km apart) vs Barcelona.
+        self.assertEqual(places.group([(51.28, 17.99), (51.29, 18.0), (41.39, 2.17), (51.28, 17.98)]), [0, 0, 1, 0])
+
+    def test_place_lookup_is_remembered(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "names.json"
+            groups = [{"lat": 41.39, "lon": 2.17, "names": ["Morning Run"]}, {"lat": 51.28, "lon": 18.0, "names": ["Kępno Bieg"]}]
+            with patch.object(places, "_look_up", return_value="Barcelona") as look, patch.object(places.time, "sleep"):
+                places.name_places(groups, cache)
+                places.name_places([dict(groups[0])], cache)
+            self.assertEqual(look.call_count, 1)  # Kępno came from its name, Barcelona asked once
+            self.assertEqual([g["name"] for g in groups], ["Barcelona", "Kępno"])
+            with patch.object(places, "_look_up", return_value=False), patch.object(places.time, "sleep"):
+                g = {"lat": 10.0, "lon": 10.0, "names": []}
+                places.name_places([g], cache)
+            self.assertNotIn("10.00,10.00", json.loads(cache.read_text()))  # a failed lookup is not kept

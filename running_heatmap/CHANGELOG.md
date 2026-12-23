@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.0
+
+- Year in review: the card now says **MY YEAR OF RUNNING**, with the year in large outlined numbers.
+- Year in review: new **Every day of the year** calendar, **Time of day** clock and **Places** list. **Month by month** shows last year in grey beside each month.
+- Year in review and Time-lapse: choose **No map**, **Dark map** or **Topo map** as the background behind your routes. Saved pictures and videos include the map. Your choice is remembered in the browser.
+
 ## 2.13.1
 
 - Time-lapse follows your activities: the view flies to wherever your newest activity is, so trips to other cities and countries are shown too. A small map in the corner shows all your places, with the current one in gold. **Follow** turns this on and off, and dragging or zooming turns it off. **Show all** fits every place in one view.
