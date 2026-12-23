@@ -18,6 +18,9 @@
   #empty { max-width: 34rem; margin: 12vh auto 0; padding: 0 20px; line-height: 1.5; }
   #empty h1 { font-size: 20px; }
   @media (max-width: 700px) { header { gap: 5px; overflow-x: auto; } button { padding: 7px 8px; font-size: 13px; } #status { display: none; } #panels { margin-left: auto; } }
+  #detail { position: absolute; inset: 0; background: #111; z-index: 5; display: flex; flex-direction: column; }
+  #detail-bar { padding: 8px 12px 0; }
+  #detail iframe { position: static; flex: 1; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -26,6 +29,8 @@
   <button id="tab-map" aria-pressed="true">Map</button>
   <button id="tab-activities" aria-pressed="false">Activities</button>
   <button id="tab-records" aria-pressed="false">Records</button>
+  <button id="tab-year" aria-pressed="false">Year</button>
+  <button id="tab-timelapse" aria-pressed="false">Time-lapse</button>
   <button id="tab-test" aria-pressed="false">Import test</button>
   <button id="panels" aria-pressed="false" hidden>Options</button>
   <span id="status" role="status"></span>
@@ -36,12 +41,20 @@
   <iframe id="map" title="Map" hidden></iframe>
   <iframe id="activities" title="Activities" hidden></iframe>
   <iframe id="records" title="Records" hidden></iframe>
+  <iframe id="year" title="Year in review" hidden></iframe>
+  <iframe id="timelapse" title="Time-lapse" hidden></iframe>
   <iframe id="test" title="Import test" hidden></iframe>
+  <div id="detail" hidden>
+    <div id="detail-bar"><button id="detail-close">✕ Close</button></div>
+    <iframe id="detail-frame" title="Activity"></iframe>
+  </div>
   <div id="empty" hidden><h1></h1><p></p></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 let tab = "map", status = null, shownMap = 0;
+// Tab → page loaded when it is opened. The map is loaded when there is one.
+const TABS = { map: null, activities: "activities.html", records: "records.html", year: "year.html", timelapse: "timelapse.html", test: "import-test.html" };
 
 function draw() {
   if (!status) return;
@@ -50,14 +63,10 @@ function draw() {
   if (s.has_map && !shownMap) { shownMap = s.map_version; $("map").src = "map/heatmap.html"; }
   const stale = s.has_map && s.map_version !== shownMap && !s.running;
 
-  $("tab-map").setAttribute("aria-pressed", tab === "map");
-  $("tab-activities").setAttribute("aria-pressed", tab === "activities");
-  $("map").hidden = tab !== "map" || !s.has_map;
-  $("activities").hidden = tab !== "activities";
-  $("tab-records").setAttribute("aria-pressed", tab === "records");
-  $("records").hidden = tab !== "records";
-  $("tab-test").setAttribute("aria-pressed", tab === "test");
-  $("test").hidden = tab !== "test";
+  for (const name of Object.keys(TABS)) {
+    $(`tab-${name}`).setAttribute("aria-pressed", tab === name);
+    $(name).hidden = tab !== name || (name === "map" && !s.has_map);
+  }
   $("empty").hidden = tab !== "map" || s.has_map;
   $("error").hidden = !s.error;
   $("error").textContent = s.error || "";
@@ -110,10 +119,23 @@ $("map").addEventListener("load", () => {
 });
 narrow.addEventListener("change", drawPanels);
 $("panels").onclick = () => { panels = !panels; drawPanels(); };
-$("tab-map").onclick = () => { tab = "map"; draw(); };
-$("tab-activities").onclick = () => { tab = "activities"; $("activities").src = "activities.html"; draw(); };
-$("tab-records").onclick = () => { tab = "records"; $("records").src = "records.html"; draw(); };
-$("tab-test").onclick = () => { tab = "test"; $("test").src = "import-test.html"; draw(); };
+for (const [name, page] of Object.entries(TABS)) {
+  $(`tab-${name}`).onclick = () => {
+    tab = name;
+    if (page) $(name).src = page;  // reloaded, so it shows the latest numbers
+    $("detail").hidden = true;
+    draw();
+  };
+}
+
+// Pages ask for an activity's details: a route on the map, a date on Records.
+window.addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== "open-activity") return;
+  $("detail-frame").src = "activity.html?id=" + encodeURIComponent(e.data.id);
+  $("detail").hidden = false;
+});
+$("detail-close").onclick = () => { $("detail").hidden = true; $("detail-frame").src = "about:blank"; };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("detail").hidden) $("detail-close").click(); });
 $("update").onclick = async () => {
   if ($("update").dataset.act === "show") {
     shownMap = status.map_version;

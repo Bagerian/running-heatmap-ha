@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Year in review</title>
+<style>
+  :root { --bg: #111; --card: #1b1b1b; --line: #2a2a2a; --muted: #9a9a9a; --accent: #ffb14b; --gold: #f0c75e; }
+  body { margin: 0; padding: 14px 16px 30px; background: var(--bg); color: #eee; font: 14px/1.5 system-ui, sans-serif; }
+  .bar-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 20px; }
+  select, button { font: inherit; font-weight: 600; border-radius: 6px; padding: 6px 12px; border: 0; cursor: pointer; }
+  select { background: #2b2b2b; color: #eee; }
+  button { background: var(--accent); color: #111; }
+  .layout { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  #card { width: 100%; max-width: 420px; height: auto; display: block; border-radius: 22px; }
+  .side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  h3 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .months { display: flex; gap: 6px; align-items: flex-end; height: 130px; }
+  .month { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+  .month .col { width: 100%; border-radius: 3px; background: #5a4a20; min-height: 2px; }
+  .month.top .col { background: var(--gold); }
+  .month span { font-size: 10px; color: var(--muted); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .facts .k { font-size: 11px; color: var(--muted); }
+  .facts .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .note { font-size: 12px; color: var(--muted); }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="bar-top">
+  <h1>Year in review</h1>
+  <select id="year" aria-label="Year"></select>
+  <button id="save">Save as picture</button>
+</div>
+<div id="main" class="layout"><p class="empty">Loading…</p></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v);
+  e.append(...kids.filter(k => k != null && k !== false));
+  return e;
+};
+const NS = "http://www.w3.org/2000/svg";
+const svg = (tag, attrs = {}, text) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+};
+const nf = v => Math.round(v).toLocaleString();
+const fmtTime = s => {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+};
+const MONTH = i => new Date(2000, i, 15).toLocaleDateString(undefined, { month: "long" });
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const TYPE_WORDS = { Run: ["run", "runs"], "Trail Run": ["trail run", "trail runs"], Walk: ["walk", "walks"], Hike: ["hike", "hikes"],
+  Ride: ["ride", "rides"], "Mountain Bike Ride": ["MTB ride", "MTB rides"], "Gravel Ride": ["gravel ride", "gravel rides"] };
+
+let data = null;
+
+async function load(year) {
+  const res = await fetch(`api/year${year ? `?y=${year}` : ""}`);
+  data = await res.json();
+  if (data.error || !data.year) {
+    $("main").replaceChildren(el("p", { class: "empty" }, data.error ? `Could not make the review: ${data.error}` : "No activities yet."));
+    $("save").hidden = true;
+    return;
+  }
+  $("year").replaceChildren(...data.years.map(y => el("option", { value: y }, String(y))));
+  $("year").value = data.year;
+  $("main").replaceChildren(card(data), side(data));
+}
+
+// The shareable card: one SVG, so the picture is exactly what is shown.
+function card(d) {
+  const W = 420, H = 600;
+  const s = svg("svg", { id: "card", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `Your ${d.year}: ${nf(d.km)} km` });
+  const defs = svg("defs");
+  const grad = svg("linearGradient", { id: "bg", x1: "0", y1: "0", x2: "0.6", y2: "1" });
+  grad.append(svg("stop", { offset: "0", "stop-color": "#2a2312" }), svg("stop", { offset: "0.55", "stop-color": "#141414" }));
+  const clip = svg("clipPath", { id: "box" });
+  clip.append(svg("rect", { x: 26, y: 178, width: W - 52, height: 210, rx: 12 }));
+  defs.append(grad, clip);
+  s.append(defs, svg("rect", { width: W, height: H, rx: 22, fill: "url(#bg)" }), svg("rect", { x: 0.5, y: 0.5, width: W - 1, height: H - 1, rx: 22, fill: "none", stroke: "#3a3020" }));
+  const font = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+  const text = (x, y, size, weight, fill, str, extra = {}) => s.append(svg("text", { x, y, "font-size": size, "font-weight": weight, fill, "font-family": font, ...extra }, str));
+  text(26, 46, 12, 700, "#c9b27a", `YOUR ${d.year}`, { "letter-spacing": "2.4" });
+  text(24, 104, 52, 900, "#f0c75e", `${nf(d.km)} km`);
+  const kinds = d.types.slice(0, 3).map(([t, n]) => plural(n, ...(TYPE_WORDS[t] || [t.toLowerCase(), t.toLowerCase()]))).join(" · ");
+  text(26, 134, 13, 400, "#bbbbbb", `${kinds} · ${nf(d.hours)} hours on your feet`);
+  text(26, 158, 12, 400, "#8a8a8a", `${d.active_days} active days · ${nf(d.climb_m)} m climbed`);
+
+  // Routes drawn small, centred on where most of them are.
+  s.append(svg("rect", { x: 26, y: 178, width: W - 52, height: 210, rx: 12, fill: "#151515" }));
+  const g = svg("g", { "clip-path": "url(#box)" });
+  const fit = home(d.routes);
+  if (fit) {
+    const bw = W - 52 - 16, bh = 210 - 16;
+    const scale = Math.min(bw / fit.w, bh / fit.h);
+    const ox = 26 + 8 + (bw - fit.w * scale) / 2, oy = 178 + 8 + (bh - fit.h * scale) / 2;
+    for (const r of d.routes) {
+      const pts = r.points.map(([lat, lon]) => { const [x, y] = merc(lat, lon); return `${(ox + (x - fit.x) * scale).toFixed(1)},${(oy + (y - fit.y) * scale).toFixed(1)}`; });
+      g.append(svg("polyline", { points: pts.join(" "), fill: "none", stroke: d.colours[r.type] || "#db2777", "stroke-width": 1.6, "stroke-opacity": 0.85, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+  }
+  s.append(g);
+
+  const tiles = [
+    ["Best 5 km", d.best_5k ? fmtTime(d.best_5k.secs) : "—", d.best_5k && d.best_5k.before ? delta(d.best_5k.secs - d.best_5k.before, d.year - 1) : null],
+    ["Biggest month", d.biggest_month ? MONTH(d.biggest_month.month - 1) : "—", d.biggest_month ? [`${nf(d.biggest_month.km)} km`, "#8a8a8a"] : null],
+    ["Longest run", d.longest ? `${d.longest.km.toFixed(1)} km` : "—", null],
+    ["Longest streak", plural(d.streak.count, "day"), null],
+  ];
+  tiles.forEach(([k, v, sub], i) => {
+    const x = 26 + (i % 2) * ((W - 52) / 2 + 5), y = 404 + Math.floor(i / 2) * 74, w = (W - 52) / 2 - 5;
+    s.append(svg("rect", { x, y, width: w, height: 64, rx: 10, fill: "#ffffff", "fill-opacity": 0.05 }));
+    text(x + 12, y + 20, 11, 400, "#9a9a9a", k);
+    text(x + 12, y + 44, 20, 800, "#ffffff", v);
+    if (sub) text(x + 12, y + 58, 11, 400, sub[1], sub[0]);
+  });
+  if (d.new_bests) text(W - 26, 46, 12, 700, "#4ade80", `${plural(d.new_bests, "new personal best")}`, { "text-anchor": "end" });
+  text(26, H - 22, 10, 600, "#6a6a6a", "RUNNING HEATMAP", { "letter-spacing": "1.5" });
+  return s;
+}
+
+function delta(diff, year) {
+  const faster = diff < 0;
+  return [`${faster ? "−" : "+"}${fmtTime(Math.abs(diff))} vs ${year}`, faster ? "#4ade80" : "#f87171"];
+}
+
+// Web Mercator, so the shapes look as on the map.
+function merc(lat, lon) {
+  const x = (lon + 180) / 360, s = Math.sin(lat * Math.PI / 180);
+  return [x, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)];
+}
+
+// The area where most routes start, so one trip abroad doesn't shrink the rest.
+function home(routes) {
+  if (!routes.length) return null;
+  const starts = routes.map(r => merc(...r.points[0]));
+  const q = (arr, p) => { const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(p * a.length))]; };
+  const xs = starts.map(p => p[0]), ys = starts.map(p => p[1]);
+  const cx = q(xs, 0.5), cy = q(ys, 0.5);
+  const near = routes.filter(r => { const [x, y] = merc(...r.points[0]); return Math.abs(x - cx) < 0.002 && Math.abs(y - cy) < 0.002; });
+  const pts = (near.length ? near : routes).flatMap(r => r.points.map(p => merc(...p)));
+  const minX = Math.min(...pts.map(p => p[0])), maxX = Math.max(...pts.map(p => p[0]));
+  const minY = Math.min(...pts.map(p => p[1])), maxY = Math.max(...pts.map(p => p[1]));
+  const pad = Math.max(maxX - minX, maxY - minY) * 0.04 || 0.0005;
+  return { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
+}
+
+function side(d) {
+  const top = Math.max(...d.months, 1);
+  const months = el("div", { class: "months" }, ...d.months.map((km, i) => {
+    const col = el("div", { class: "col", title: `${MONTH(i)}: ${nf(km)} km` });
+    col.style.height = `${km / top * 100}%`;
+    return el("div", { class: `month${km === top && km > 0 ? " top" : ""}` }, col, el("span", {}, MONTH(i).slice(0, 1).toUpperCase()));
+  }));
+  const fact = (k, v) => el("div", {}, el("div", { class: "k" }, k), el("div", { class: "v" }, v));
+  return el("div", { class: "side" },
+    el("div", { class: "box" }, el("h3", {}, "Month by month"), months),
+    el("div", { class: "box" }, el("h3", {}, "The year in numbers"), el("div", { class: "facts" },
+      fact("Activities", nf(d.count)), fact("Running", `${nf(d.km_runs)} km`), fact("Active days", nf(d.active_days)),
+      fact("Time", `${nf(d.hours)} h`), fact("Climbed", `${nf(d.climb_m)} m`), fact("New personal bests", nf(d.new_bests)))),
+    el("p", { class: "note" }, "Save as picture makes a PNG of the card on the left, to keep or send. It is made in your browser: nothing leaves your Home Assistant."));
+}
+
+// The card as a PNG, twice the size so it stays sharp on phones.
+$("save").onclick = () => {
+  const node = $("card");
+  if (!node) return;
+  const xml = new XMLSerializer().serializeToString(node);
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas");
+    c.width = 840; c.height = 1200;
+    c.getContext("2d").drawImage(img, 0, 0, 840, 1200);
+    c.toBlob(blob => {
+      const a = el("a", { href: URL.createObjectURL(blob), download: `Running ${data.year}.png` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, "image/png");
+  };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+};
+$("year").onchange = () => load($("year").value);
+load();
+</script>
+</body>
+</html>

@@ -8,6 +8,18 @@ configuration:
   new_record_days:
     name: New record for (days)
     description: How many days a record is marked as new on the Records page, counted from the day of the activity. 0 turns the marking off.
+  goal_year_km:
+    name: Goal for the year (km)
+    description: How far you want to run this year. Shown on the Records page with how far ahead or behind you are. 0 means no goal.
+  goal_month_km:
+    name: Goal per month (km)
+    description: Running distance you aim for each month. 0 means no goal.
+  goal_week_km:
+    name: Goal per week (km)
+    description: Running distance you aim for each week, Monday to Sunday. 0 means no goal.
+  goal_week_runs:
+    name: Runs per week
+    description: How many runs you aim for each week. 0 means no goal.
   update_every_hours:
     name: Update every (hours)
     description: How often to look for new Garmin activities. 0 means only when the app starts or you press Update now.

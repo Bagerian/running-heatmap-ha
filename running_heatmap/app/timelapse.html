@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time-lapse</title>
+<style>
+  :root { --bg: #111; --card: #1b1b1b; --line: #2a2a2a; --muted: #9a9a9a; --accent: #ffb14b; --gold: #f0c75e; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; box-sizing: border-box; background: var(--bg); color: #eee; font: 14px/1.5 system-ui, sans-serif; }
+  #stage { flex: 1; min-height: 240px; position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #151515; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas.drag { cursor: grabbing; }
+  .controls { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; flex-wrap: wrap; }
+  #play { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: #111; font-size: 15px; font-weight: 900; cursor: pointer; flex: none; }
+  .slider { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+  input[type=range] { width: 100%; accent-color: var(--gold); }
+  .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  select, button.plain { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 6px 10px; border: 0; background: #2b2b2b; color: #eee; cursor: pointer; }
+  button.save { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 6px 12px; border: 0; background: var(--accent); color: #111; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .note { font-size: 12px; color: var(--muted); margin: 0; }
+  [hidden] { display: none !important; }
+  .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas><div class="empty" id="empty">Loading…</div></div>
+<div class="controls">
+  <button id="play" aria-label="Play">▶</button>
+  <div class="slider"><input id="pos" type="range" min="0" max="1000" value="0" aria-label="Date"><div class="ticks" id="ticks"></div></div>
+  <select id="speed" aria-label="Speed">
+    <option value="7">1 week a second</option>
+    <option value="30" selected>1 month a second</option>
+    <option value="91">3 months a second</option>
+    <option value="365">1 year a second</option>
+  </select>
+  <button class="plain" id="fit">Fit to home</button>
+  <button class="save" id="save">Save video</button>
+</div>
+<p class="note" id="note">Routes appear in the order you did them. New ones glow, older ones fade into the background. Drag to move, scroll to zoom.</p>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $("c"), ctx = canvas.getContext("2d");
+const DAY = 86400e3;
+const GLOW_DAYS = 30;  // how long a new route stays bright
+
+let acts = [], colours = {}, first = 0, last = 0, now = 0, playing = false, lastFrame = 0;
+let view = null;         // {x, y, scale}: mercator units → pixels
+let base = null, baseUpTo = -1;  // faded routes drawn so far, kept between frames
+let recorder = null;
+
+function merc(lat, lon) {
+  const s = Math.sin(lat * Math.PI / 180);
+  return [(lon + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)];
+}
+
+async function load() {
+  const d = await (await fetch("api/timelapse")).json();
+  if (d.error || !d.activities.length) { $("empty").textContent = d.error ? `Could not load: ${d.error}` : "No activities yet."; return; }
+  $("empty").hidden = true;
+  colours = d.colours;
+  acts = d.activities.map(a => ({ ...a, t: new Date(a.date + "T12:00").getTime(), xy: a.points.map(p => merc(p[0], p[1])) }))
+    .sort((a, b) => a.t - b.t);
+  first = acts[0].t - DAY; last = acts[acts.length - 1].t + DAY;
+  now = last;
+  const y0 = new Date(first).getFullYear(), y1 = new Date(last).getFullYear();
+  const step = Math.max(1, Math.ceil((y1 - y0) / 6));
+  const ticks = [];
+  for (let y = y0; y <= y1; y += step) ticks.push(y);
+  $("ticks").replaceChildren(...ticks.map(y => Object.assign(document.createElement("span"), { textContent: y })));
+  resize();
+  fitHome();
+  setPos();
+}
+
+// Centre on where most routes start, so a trip far away doesn't shrink the rest.
+function fitHome() {
+  const w = canvas.width, h = canvas.height;
+  const xs = acts.map(a => a.xy[0][0]).sort((a, b) => a - b), ys = acts.map(a => a.xy[0][1]).sort((a, b) => a - b);
+  const cx = xs[xs.length >> 1], cy = ys[ys.length >> 1];
+  const near = acts.filter(a => Math.abs(a.xy[0][0] - cx) < 0.002 && Math.abs(a.xy[0][1] - cy) < 0.002);
+  const pts = (near.length ? near : acts).flatMap(a => a.xy);
+  const minX = Math.min(...pts.map(p => p[0])), maxX = Math.max(...pts.map(p => p[0]));
+  const minY = Math.min(...pts.map(p => p[1])), maxY = Math.max(...pts.map(p => p[1]));
+  const scale = Math.min(w / ((maxX - minX) || 1e-4), h / ((maxY - minY) || 1e-4)) * 0.9;
+  view = { scale, x: (minX + maxX) / 2 - w / 2 / scale, y: (minY + maxY) / 2 - h / 2 / scale };
+  reset();
+}
+
+function resize() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  reset();
+}
+
+function reset() { base = null; baseUpTo = -1; draw(); }
+
+function path(c, a, alpha, width) {
+  c.globalAlpha = alpha;
+  c.strokeStyle = colours[a.type] || "#db2777";
+  c.lineWidth = width;
+  c.beginPath();
+  a.xy.forEach(([x, y], i) => {
+    const px = (x - view.x) * view.scale, py = (y - view.y) * view.scale;
+    if (i) c.lineTo(px, py); else c.moveTo(px, py);
+  });
+  c.stroke();
+}
+
+function draw() {
+  if (!view) return;
+  const w = canvas.width, h = canvas.height, dpr = window.devicePixelRatio || 1;
+  const glowFrom = now - GLOW_DAYS * DAY;
+  // Faded routes are drawn once into "base" and only added to while time moves forward.
+  let upTo = -1;
+  while (upTo + 1 < acts.length && acts[upTo + 1].t <= glowFrom) upTo++;
+  if (!base || upTo < baseUpTo) {
+    base = document.createElement("canvas"); base.width = w; base.height = h;
+    const b = base.getContext("2d"); b.lineJoin = b.lineCap = "round";
+    baseUpTo = -1;
+  }
+  const b = base.getContext("2d");
+  for (let i = baseUpTo + 1; i <= upTo; i++) path(b, acts[i], 0.35, 1.4 * dpr);
+  baseUpTo = upTo;
+
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#151515"; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(base, 0, 0);
+  ctx.lineJoin = ctx.lineCap = "round";
+  let count = upTo + 1, km = 0;
+  for (let i = 0; i <= upTo; i++) km += acts[i].km;
+  for (let i = upTo + 1; i < acts.length && acts[i].t <= now; i++) {
+    const fresh = 1 - (now - acts[i].t) / (GLOW_DAYS * DAY);
+    path(ctx, acts[i], 0.25 * fresh, 7 * dpr);       // glow
+    path(ctx, acts[i], 0.5 + 0.5 * fresh, 2.2 * dpr);  // line
+    count++; km += acts[i].km;
+  }
+  // Date and totals, part of the picture so a saved video has them too.
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#f0c75e";
+  ctx.font = `900 ${Math.round(40 * dpr)}px system-ui, sans-serif`;
+  ctx.fillText(new Date(Math.min(now, last - DAY)).toLocaleDateString(undefined, { month: "short", year: "numeric" }), w - 18 * dpr, 52 * dpr);
+  ctx.fillStyle = "#bbbbbb";
+  ctx.font = `400 ${Math.round(13 * dpr)}px system-ui, sans-serif`;
+  ctx.fillText(`${count.toLocaleString()} activities · ${Math.round(km).toLocaleString()} km so far`, w - 18 * dpr, 74 * dpr);
+}
+
+function setPos() { $("pos").value = Math.round((now - first) / (last - first) * 1000); }
+
+function frame(ts) {
+  if (!playing) return;
+  const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
+  lastFrame = ts;
+  now = Math.min(last, now + dt * Number($("speed").value) * DAY);
+  draw(); setPos();
+  if (now >= last) { stop(); if (recorder) setTimeout(() => recorder.stop(), 1200); return; }
+  requestAnimationFrame(frame);
+}
+
+function start() {
+  if (now >= last) now = first;
+  playing = true; lastFrame = 0;
+  $("play").textContent = "❚❚"; $("play").setAttribute("aria-label", "Pause");
+  requestAnimationFrame(frame);
+}
+function stop() { playing = false; $("play").textContent = "▶"; $("play").setAttribute("aria-label", "Play"); }
+
+$("play").onclick = () => (playing ? stop() : start());
+$("pos").oninput = () => { stop(); now = first + $("pos").value / 1000 * (last - first); draw(); };
+$("fit").onclick = fitHome;
+window.addEventListener("resize", () => { if (view) { const old = canvas.width; resize(); view.scale *= canvas.width / old || 1; reset(); } });
+
+// Drag to move, wheel or pinch to zoom.
+let drag = null;
+canvas.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.classList.add("drag"); });
+canvas.addEventListener("pointermove", e => {
+  if (!drag || !view) return;
+  const dpr = window.devicePixelRatio || 1;
+  view.x -= (e.clientX - drag.x) * dpr / view.scale; view.y -= (e.clientY - drag.y) * dpr / view.scale;
+  drag = { x: e.clientX, y: e.clientY }; reset();
+});
+canvas.addEventListener("pointerup", () => { drag = null; canvas.classList.remove("drag"); });
+canvas.addEventListener("wheel", e => {
+  if (!view) return;
+  e.preventDefault();
+  const dpr = window.devicePixelRatio || 1, r = canvas.getBoundingClientRect();
+  const px = (e.clientX - r.left) * dpr, py = (e.clientY - r.top) * dpr;
+  const mx = view.x + px / view.scale, my = view.y + py / view.scale;
+  view.scale *= e.deltaY < 0 ? 1.25 : 0.8;
+  view.x = mx - px / view.scale; view.y = my - py / view.scale;
+  reset();
+}, { passive: false });
+
+// Plays from the start and records it as a video file.
+$("save").onclick = () => {
+  if (!canvas.captureStream || !window.MediaRecorder) { $("note").textContent = "This browser can't record video. Try Chrome, Edge or Firefox on a computer."; return; }
+  const type = ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find(t => MediaRecorder.isTypeSupported(t));
+  const chunks = [];
+  recorder = new MediaRecorder(canvas.captureStream(30), type ? { mimeType: type, videoBitsPerSecond: 6e6 } : {});
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: recorder.mimeType });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `Running time-lapse.${recorder.mimeType.includes("mp4") ? "mp4" : "webm"}` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    recorder = null; $("save").disabled = false; $("save").textContent = "Save video";
+  };
+  $("save").disabled = true; $("save").textContent = "Recording…";
+  stop(); now = first; draw();
+  recorder.start();
+  setTimeout(start, 300);
+};
+load();
+</script>
+</body>
+</html>

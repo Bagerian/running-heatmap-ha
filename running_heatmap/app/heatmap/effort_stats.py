@@ -1,7 +1,9 @@
 """Numbers worked out once per activity, while its file is read.
 
 Only these numbers are kept, so records need no original files later:
-fastest time over each distance, the two halves, heart rate and temperature.
+fastest time over each distance, the two halves, heart rate and temperature,
+plus what the activity detail panel shows: the time of every kilometre and
+small elevation and heart-rate profiles.
 """
 
 from __future__ import annotations
@@ -11,6 +13,10 @@ import math
 import numpy as np
 
 VERSION = 1
+# Stats without this "dv" are from before the detail panel and get filled in
+# when the file can be read again.
+DETAIL_VERSION = 1
+PROFILE_POINTS = 80
 
 # Name → metres. Names are what the Records page shows.
 DISTANCES: dict[str, float] = {
@@ -35,7 +41,8 @@ _R = 6_371_000.0
 
 def compute(points: list[list]) -> dict:
     """Stats for one activity. Points: [lat, lon, speed, hr, alt, elapsed_s, cadence, power, temp]."""
-    out: dict = {"v": VERSION, "best": {}}
+    out: dict = {"v": VERSION, "dv": DETAIL_VERSION, "best": {}}
+    out.update(_profiles(points))
     hr = [p[3] for p in points if len(p) > 3 and p[3] and p[3] > 0]  # noqa: PLR2004
     if hr:
         out["hr"] = [round(sum(hr) / len(hr)), round(max(hr))]
@@ -63,6 +70,28 @@ def compute(points: list[list]) -> dict:
     if total >= 1000:  # noqa: PLR2004
         half = float(np.interp(total / 2, cum, t) - t[0])
         out["half"] = [round(half), round(float(t[-1] - t[0]) - half)]
+        marks = np.interp(np.arange(1000, total + 1e-6, 1000), cum, t)
+        out["splits"] = [round(float(s)) for s in np.diff(np.concatenate(([t[0]], marks)))]
+        rest = total - 1000 * len(marks)
+        if rest >= 50:  # noqa: PLR2004
+            out["rest"] = [round(rest), round(float(t[-1] - marks[-1] if len(marks) else t[-1] - t[0]))]
+    return out
+
+
+def _profiles(points: list[list]) -> dict:
+    """Elevation and heart rate along the route: [[km, value], …], at most PROFILE_POINTS."""
+    pts = [p for p in points if p[0] is not None and p[1] is not None]
+    if len(pts) < 2:  # noqa: PLR2004
+        return {}
+    cum = np.concatenate(([0.0], np.cumsum(_distances(np.array([p[0] for p in pts]), np.array([p[1] for p in pts])))))
+    out = {}
+    for key, index, digits in (("elev", 4, 0), ("hrp", 3, 0)):
+        have = [(c, p[index]) for c, p in zip(cum, pts, strict=True) if len(p) > index and p[index] is not None and (index != 3 or p[index] > 0)]
+        if len(have) < 2 or have[-1][0] - have[0][0] < 100:  # noqa: PLR2004
+            continue
+        at, values = np.array([h[0] for h in have]), np.array([h[1] for h in have], dtype=float)
+        grid = np.linspace(at[0], at[-1], min(PROFILE_POINTS, len(have)))
+        out[key] = [[round(float(g) / 1000, 2), round(float(v), digits)] for g, v in zip(grid, np.interp(grid, at, values), strict=True)]
     return out
 
 

@@ -18,12 +18,16 @@ import time
 from collections import deque
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 from urllib.parse import urlsplit
 
 import ha_options
+from heatmap import activity_detail
 from heatmap import configure_logging
 from heatmap import import_check
 from heatmap import records
+from heatmap import timelapse
+from heatmap import year_review
 from heatmap.admin import count_without_gps
 from heatmap.admin import delete_activity
 from heatmap.admin import include_short
@@ -50,6 +54,9 @@ PAGES = {
     "/activities.html": APP_DIR / "heatmap" / "admin.html",
     "/import-test.html": APP_DIR / "import_test.html",
     "/records.html": APP_DIR / "records.html",
+    "/activity.html": APP_DIR / "activity.html",
+    "/year.html": APP_DIR / "year.html",
+    "/timelapse.html": APP_DIR / "timelapse.html",
 }
 
 
@@ -225,7 +232,8 @@ class Handler(HeatmapHandler):
     def do_GET(self) -> None:  # noqa: N802
         if not self._allowed():
             return
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path, query = url.path, parse_qs(url.query)
         if path in PAGES:
             self._send(200, "text/html; charset=utf-8", PAGES[path].read_bytes())
         elif path == "/api/status":
@@ -238,6 +246,8 @@ class Handler(HeatmapHandler):
                 "garmin": import_check.garmin_summary(config),
                 "left_out": import_check.left_out(config),
             })
+        elif path in ("/api/activity", "/api/year", "/api/timelapse"):
+            self._detail(path, query)
         elif path == "/api/records":
             try:
                 self._send_json(records.build(config))
@@ -307,6 +317,23 @@ class Handler(HeatmapHandler):
             self._send_json({"ok": False, "error": str(err)})
         finally:
             updater.lock.release()
+
+    def _detail(self, path: str, query: dict) -> None:
+        try:
+            if path == "/api/activity":
+                data = activity_detail.build(config, (query.get("id") or [""])[0])
+                if data is None:
+                    self._send_json({"error": "That activity wasn't found."}, 404)
+                    return
+            elif path == "/api/year":
+                year = (query.get("y") or [""])[0]
+                data = year_review.build(config, int(year) if year.isdigit() else None)
+            else:
+                data = timelapse.build(config)
+            self._send_json(data)
+        except Exception as err:
+            log.exception("%s failed", path)
+            self._send_json({"error": str(err)}, 500)
 
     def _include(self, routes: object) -> None:
         if not isinstance(routes, list) or not routes or not all(

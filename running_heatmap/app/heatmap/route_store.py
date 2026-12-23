@@ -106,9 +106,14 @@ class RouteStore:
             raw.unlink(missing_ok=True)
         return SHORT if short else OK if meta else NO_GPS
 
+    def complete(self, name: str) -> bool:
+        """Whether the stats include everything the current version shows."""
+        s = self.stats(name)
+        return bool(s) and s.get("dv") == effort_stats.DETAIL_VERSION
+
     def needs_stats(self, prefix: str) -> int:
-        """How many stored routes of a source still lack their stats."""
-        return sum(1 for n in self._index if n.startswith(prefix) and self.state(n) == OK and not self.stats(n))
+        """How many stored routes of a source still lack (some of) their stats."""
+        return sum(1 for n in self._index if n.startswith(prefix) and self.state(n) == OK and not self.complete(n))
 
     def include(self, name: str) -> bool:
         """Put a route that was too short on the map after all."""

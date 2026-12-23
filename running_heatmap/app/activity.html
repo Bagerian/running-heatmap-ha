@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.3/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.3/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg: #111; --card: #1b1b1b; --line: #2a2a2a; --muted: #9a9a9a; --accent: #ffb14b; --gold: #f0c75e; --ok: #4ade80; }
+  body { margin: 0; padding: 14px 16px 30px; background: var(--bg); color: #eee; font: 14px/1.5 system-ui, sans-serif; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .left, .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  #map { height: 380px; border-radius: 14px; border: 1px solid var(--line); }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 560px) { .charts { grid-template-columns: 1fr; } }
+  .charts .card { height: 150px; display: flex; flex-direction: column; }
+  .charts canvas { flex: 1; min-height: 0; }
+  h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .when { font-size: 12px; color: var(--muted); }
+  .title { font-size: 18px; font-weight: 700; margin: 2px 0 12px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .facts .k { font-size: 11px; color: var(--muted); }
+  .facts .v { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .facts .v small { font-size: 11px; font-weight: 400; color: var(--muted); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .chip { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 9px; background: #3a3020; color: #e9d9a8; }
+  .chip.new { background: var(--ok); color: #0b2a17; }
+  .split { display: grid; grid-template-columns: 34px 54px 1fr; gap: 8px; align-items: center; font-size: 12px; padding: 2px 0; }
+  .split span:first-child { color: var(--muted); }
+  .split b { font-variant-numeric: tabular-nums; }
+  .split .bar { height: 8px; border-radius: 4px; background: #2a2a2a; }
+  .split .bar div { height: 8px; border-radius: 4px; background: #8a6d2a; }
+  .split.best .bar div { background: var(--gold); }
+  .empty { font-size: 12px; color: var(--muted); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  a.button, button { font: inherit; font-size: 13px; font-weight: 600; color: #eee; background: #2b2b2b; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; text-decoration: none; }
+  .error { color: #f87171; }
+</style>
+</head>
+<body>
+<div id="page" class="grid">
+  <div class="left">
+    <div id="map"></div>
+    <div class="charts">
+      <div class="card"><h3>Elevation</h3><canvas id="elev"></canvas><div class="empty" id="elev-empty" hidden></div></div>
+      <div class="card"><h3>Heart rate</h3><canvas id="hr"></canvas><div class="empty" id="hr-empty" hidden></div></div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="card">
+      <div class="when" id="when"></div>
+      <div class="title" id="title">Loading…</div>
+      <div class="facts" id="facts"></div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="card"><h3>Time per km</h3><div id="splits"></div></div>
+    <div class="actions" id="actions"></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v);
+  e.append(...kids.filter(k => k != null && k !== false));
+  return e;
+};
+const LINKS = { strava: id => `https://www.strava.com/activities/${id}`, garmin: id => `https://connect.garmin.com/modern/activity/${id}` };
+const fmtTime = s => {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+};
+
+async function load() {
+  const id = new URLSearchParams(location.search).get("id") || "";
+  const res = await fetch(`api/activity?id=${encodeURIComponent(id)}`);
+  const a = await res.json();
+  if (!res.ok) { $("title").textContent = a.error || "Not found"; $("title").className = "title error"; return; }
+  document.title = a.name || a.type;
+
+  const start = new Date(a.date);
+  $("when").textContent = start.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) +
+    " · " + start.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) + ` · ${a.type}`;
+  $("title").textContent = a.name || a.type;
+  const facts = [
+    ["Distance", a.km ? `${a.km.toFixed(2)} km` : "—"],
+    ["Time", a.secs ? fmtTime(a.secs) : "—"],
+    [a.type.includes("Ride") ? "Speed" : "Pace", !a.km || !a.secs ? "—" : a.type.includes("Ride") ? `${(a.km / a.secs * 3600).toFixed(1)} km/h` : `${fmtTime(a.secs / a.km)} /km`],
+    ["Climb", a.elev != null ? `${Math.round(a.elev)} m` : "—"],
+    ["Heart rate", a.hr ? `${a.hr[0]}` : "—", a.hr ? `max ${a.hr[1]}` : null],
+    ["Temperature", a.temp != null ? `${a.temp} °C` : "—", a.temp != null ? a.temp_from : null],
+  ];
+  $("facts").replaceChildren(...facts.map(([k, v, small]) => el("div", {}, el("div", { class: "k" }, k), el("div", { class: "v" }, v, small ? el("small", {}, ` ${small}`) : null))));
+  const fresh = r => a.new_days > 0 && Date.now() - new Date(r.date) < a.new_days * 86400e3;
+  $("chips").replaceChildren(...a.records.map(r => el("span", { class: `chip${fresh(r) ? " new" : ""}` }, fresh(r) ? `NEW · ${r.text}` : r.text)));
+  if (!a.on_map) $("chips").append(el("span", { class: "chip" }, `Not on the map: ${a.reason}`));
+
+  drawMap(a);
+  drawSplits(a);
+  drawChart("elev", a.elev_profile, "#ffb14b", "m", a.has_detail);
+  drawChart("hr", a.hr_profile, "#e2725b", "bpm", a.has_detail);
+
+  $("actions").replaceChildren(el("a", { class: "button", href: LINKS[a.source](a.id), target: "_blank", rel: "noopener" }, a.source === "garmin" ? "Open in Garmin" : "Open in Strava"));
+}
+
+function drawMap(a) {
+  const map = L.map("map", { zoomControl: true });
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 18, attribution: "Tiles © Esri",
+  }).addTo(map);
+  if (a.points.length < 2) { map.setView([52, 19], 6); return; }
+  const line = L.polyline(a.points, { color: "#fff", weight: 7, opacity: 0.7 }).addTo(map);
+  L.polyline(a.points, { color: a.colour, weight: 4 }).addTo(map);
+  const dot = (p, colour) => L.circleMarker(p, { radius: 7, color: "#fff", weight: 2, fillColor: colour, fillOpacity: 1 }).addTo(map);
+  dot(a.points[0], "#22c55e");
+  dot(a.points[a.points.length - 1], "#ef4444");
+  map.fitBounds(line.getBounds(), { padding: [24, 24] });
+}
+
+function drawSplits(a) {
+  const box = $("splits");
+  if (!a.splits.length) {
+    box.append(el("div", { class: "empty" }, a.has_detail ? "Shorter than 1 km." : "Not available yet: it fills in after the next update, if the original file can be read again."));
+    return;
+  }
+  const fastest = Math.min(...a.splits), slowest = Math.max(...a.splits);
+  // Bars show speed, so the fastest kilometre is the longest bar.
+  const width = s => 40 + 60 * (slowest === fastest ? 1 : (slowest - s) / (slowest - fastest));
+  const rows = a.splits.map((s, i) => [String(i + 1), s, width(s), s === fastest]);
+  if (a.rest) rows.push([`+${(a.rest[0] / 1000).toFixed(2)}`, a.rest[1] / a.rest[0] * 1000, null, false]);
+  box.replaceChildren(...rows.map(([k, s, w, best]) => {
+    const bar = el("div", { class: "bar" }, el("div"));
+    if (w != null) bar.firstChild.style.width = `${w}%`; else bar.style.visibility = "hidden";
+    return el("div", { class: `split${best ? " best" : ""}`, title: best ? "Fastest kilometre" : null }, el("span", {}, k), el("b", {}, fmtTime(s)), bar);
+  }));
+}
+
+function drawChart(id, profile, colour, unit, hasDetail) {
+  if (!profile.length || !window.Chart) {
+    $(id).hidden = true;
+    $(`${id}-empty`).hidden = false;
+    $(`${id}-empty`).textContent = hasDetail ? "Not recorded." : "Not available yet: it fills in after the next update, if the original file can be read again.";
+    return;
+  }
+  new Chart($(id), {
+    type: "line",
+    data: { labels: profile.map(p => p[0]), datasets: [{ data: profile.map(p => p[1]), borderColor: colour, backgroundColor: colour + "33", fill: id === "elev", pointRadius: 0, borderWidth: 2, tension: 0.3 }] },
+    options: {
+      maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { title: i => `${i[0].label} km`, label: i => `${i.formattedValue} ${unit}` } } },
+      scales: {
+        x: { type: "linear", min: 0, max: profile[profile.length - 1][0], ticks: { color: "#8a8a8a", callback: v => `${v} km`, maxTicksLimit: 6 }, grid: { color: "#262626" } },
+        y: { ticks: { color: "#8a8a8a", maxTicksLimit: 4 }, grid: { color: "#262626" } },
+      },
+    },
+  });
+}
+
+load();
+</script>
+</body>
+</html>

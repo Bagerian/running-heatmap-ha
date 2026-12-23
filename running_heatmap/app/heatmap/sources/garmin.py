@@ -328,7 +328,7 @@ def sync(cache_dir: Path, store: RouteStore, api_key: str, strava_starts: pd.Ser
                 _skip(index, e)
                 continue
             index[e["id"]] = e
-            needs_file = store.state(name) is None or not store.stats(name)
+            needs_file = store.state(name) is None or not store.complete(name)
             if needs_file and not in_strava(e, strava_starts):
                 todo.append(e)
         try:

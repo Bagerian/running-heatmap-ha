@@ -1,5 +1,5 @@
 name: Running Heatmap
-version: "2.12.1"
+version: "2.13.0"
 slug: running_heatmap
 description: Interactive heatmap of your runs, hikes and rides from Garmin Connect and a Strava export
 url: https://github.com/Bagerian/running-heatmap-ha
@@ -22,6 +22,10 @@ options:
   garmin_api_key: ""
   records_from: "2026-05"
   new_record_days: 14
+  goal_year_km: 0
+  goal_month_km: 0
+  goal_week_km: 0
+  goal_week_runs: 0
   update_every_hours: 24
   max_detail: 15
   include_walks: false
@@ -31,6 +35,10 @@ schema:
   garmin_api_key: password?
   records_from: 'match(^(\d{4}-(0[1-9]|1[0-2]))?$)?'
   new_record_days: int(0,365)
+  goal_year_km: float(0,100000)
+  goal_month_km: float(0,10000)
+  goal_week_km: float(0,3000)
+  goal_week_runs: int(0,21)
   update_every_hours: int(0,168)
   max_detail: int(12,17)
   include_walks: bool

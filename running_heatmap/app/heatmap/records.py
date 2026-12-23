@@ -45,6 +45,34 @@ _LENGTHS = [
 
 
 def build(config: Config) -> dict:
+    acts = activities(config)
+    runs = [a for a in acts if a["run"]]
+    since = date.fromisoformat(f"{config.records_from}-01") if config.records_from else date.min
+    recent = [a for a in acts if a["day"] >= since]
+    recent_runs = [a for a in recent if a["run"]]
+    return {
+        "records_from": config.records_from,
+        "new_days": config.new_record_days,
+        "count": len(acts),
+        "runs": len(runs),
+        "without_times": sum(1 for a in recent_runs if not a["stats"].get("best")),
+        "goals": _goals(config, runs),
+        "efforts": _efforts(recent_runs),
+        "longest": _longest(runs),
+        "speed": _speed(recent, recent_runs),
+        "fun": _fun(acts, runs),
+        "charts": _charts(acts, recent_runs),
+        "colours": build_colours(),
+    }
+
+
+def build_colours() -> dict:
+    """Route colour of each activity type, as on the map."""
+    return {kind: colour for kind, _, colour in layer_panel.ROUTE_TYPES}
+
+
+def activities(config: Config) -> list[dict]:
+    """Every activity on the map, oldest first, with its stored stats."""
     store = RouteStore(config.route_dir())
     acts = []
     for r in list_activities(config):
@@ -58,6 +86,7 @@ def build(config: Config) -> dict:
             {
                 "id": r["id"],
                 "source": r["source"],
+                "route": r["route"],
                 "name": r["name"],
                 "type": r["type"],
                 "start": start,
@@ -71,22 +100,36 @@ def build(config: Config) -> dict:
             }
         )
     acts.sort(key=lambda a: a["start"])
-    runs = [a for a in acts if a["run"]]
-    since = date.fromisoformat(f"{config.records_from}-01") if config.records_from else date.min
-    recent = [a for a in acts if a["day"] >= since]
-    recent_runs = [a for a in recent if a["run"]]
+    return acts
+
+
+def _goals(config: Config, runs: list[dict], today: date | None = None) -> dict | None:
+    """Progress towards the goals set in the options. Runs only. None without goals."""
+    targets = {
+        "year_km": config.goal_year_km, "month_km": config.goal_month_km,
+        "week_km": config.goal_week_km, "week_runs": config.goal_week_runs,
+    }  # fmt: skip
+    if not any(targets.values()):
+        return None
+    today = today or date.today()
+    week_start = today - timedelta(days=today.weekday())
+    this_year = [a for a in runs if a["day"].year == today.year]
+    by_day: dict[int, float] = defaultdict(float)
+    for a in this_year:
+        by_day[a["day"].timetuple().tm_yday] += a["km"]
+    total, cumulative = 0.0, []
+    for day in range(1, today.timetuple().tm_yday + 1):
+        total += by_day.get(day, 0.0)
+        cumulative.append(round(total, 2))
     return {
-        "records_from": config.records_from,
-        "new_days": config.new_record_days,
-        "count": len(acts),
-        "runs": len(runs),
-        "without_times": sum(1 for a in recent_runs if not a["stats"].get("best")),
-        "efforts": _efforts(recent_runs),
-        "longest": _longest(runs),
-        "speed": _speed(recent, recent_runs),
-        "fun": _fun(acts, runs),
-        "charts": _charts(acts, recent_runs),
-        "colours": {kind: colour for kind, _, colour in layer_panel.ROUTE_TYPES},
+        "targets": targets,
+        "today": today.isoformat(),
+        "days_in_year": date(today.year, 12, 31).timetuple().tm_yday,
+        "year_km": round(total, 1),
+        "cumulative": cumulative,
+        "month_km": round(sum(a["km"] for a in this_year if a["day"].month == today.month), 1),
+        "week_km": round(sum(a["km"] for a in runs if a["day"] >= week_start), 1),
+        "week_runs": sum(1 for a in runs if a["day"] >= week_start),
     }
 
 

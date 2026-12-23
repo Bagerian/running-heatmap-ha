@@ -29,6 +29,7 @@ When the key expires, the heatmap shows a message. Create a new key and enter it
 | Garmin API key | Turns on the import of new activities. |
 | Records from | Month from which runs count for personal records and speed stats, for example `2026-05`. Empty uses all runs. |
 | New record for (days) | How long a record is marked as new on the Records page, counted from the day of the activity. `0` turns it off. Default 14. |
+| Goal for the year / per month / per week (km), Runs per week | Running goals shown at the top of the Records page. `0` means no goal. |
 | Update every (hours) | How often to check for new activities. `0` turns the schedule off. |
 | Map detail | 12 to 17. Higher is sharper when zoomed in, but needs several times more time, memory and disk space per step. The app lowers it by itself when memory is short. |
 | Include walks / rides | Adds those activity types. |
@@ -43,6 +44,24 @@ The **Records** page shows your best efforts, speed stats, charts and fun stats.
 Records set in the last 14 days are marked as new: the card glows green, a new best gets a green trophy with "NEW", and a new 2nd to 5th place gets a green row. Change the number of days with **New record for (days)**.
 
 Times come from GPS, so they can differ by a few seconds from Strava or Garmin. Efforts faster than the world record or slower than 15 min/km are treated as GPS errors and left out. After an update from an older version, keep the Strava ZIP in the share folder until the Records page no longer says that runs have no times.
+
+## Goals
+
+Set a running goal on the Configuration tab: for the year, per month, per week, or a number of runs per week. The Records page then starts with your progress: a ring for the year with how far ahead or behind schedule you are and how much a day it takes to make it, a line of your distance against a steady pace, and bars for the week and month. Goals count runs and trail runs.
+
+## Activity details
+
+Click a route on the map in **Routes** view and press **Details**, or click a date on the Records page. The panel shows the route on a map, its distance, time, pace, climb, heart rate and temperature, the time of every kilometre, elevation and heart-rate charts, and the records it holds. **Open in Garmin** or **Open in Strava** takes you to the original.
+
+The time per kilometre and the charts are worked out from the original file. For activities imported before version 2.13 they are filled in by the next update: Strava activities are read again from the export ZIP if it is still in the share folder, and Garmin activities are downloaded again.
+
+## Year in review
+
+The **Year** tab sums up a year: distance, number of activities, time, a small map of your routes, best 5 km against the year before, biggest month, longest run, longest streak and new personal bests, with distance month by month. Pick another year from the list. **Save as picture** saves the card as a PNG to keep or send. It is made in your browser.
+
+## Time-lapse
+
+The **Time-lapse** tab replays your routes in the order you did them. New routes glow and older ones fade into the background. Press play, drag the slider to any date, pick a speed, and drag or scroll to move around. **Save video** plays it from the start and saves it as a video file (WebM in most browsers). Video recording works in Chrome, Edge and Firefox on a computer.
 
 ## Hiding or deleting an activity
 

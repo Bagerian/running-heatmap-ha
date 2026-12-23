@@ -92,6 +92,7 @@ _PANEL_CSS = """
     box-shadow: 0 2px 8px rgba(0,0,0,0.55); padding: 7px 9px;
   }
   .route-tooltip.leaflet-tooltip:before { display: none; }
+  .route-open { margin-top: 8px; font: inherit; font-weight: 600; color: #111; background: #ffb14b; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
   .route-popup .leaflet-popup-content-wrapper,
   .route-popup .leaflet-popup-tip {
     background: rgba(15,15,15,0.96); color: #eee;
@@ -434,7 +435,8 @@ _PANEL_JS_TMPL = """
               selectRoute(record);
               L.popup({className: "route-popup", maxWidth: 280, autoPan: false})
                 .setLatLng(event.latlng)
-                .setContent(activityDetails(activity))
+                .setContent(activityDetails(activity) +
+                  '<button class="route-open" data-id="' + escapeHtml(activity.id) + '">Details</button>')
                 .openOn(mapObj);
             });
             routeRecords.push(record);
@@ -604,6 +606,13 @@ _PANEL_JS_TMPL = """
         }
       });
     });
+    // "Details" in a route's popup: the app around the map opens the activity.
+    document.addEventListener("click", function(event) {
+      var button = event.target.closest && event.target.closest(".route-open");
+      if (!button || window.parent === window) return;
+      window.parent.postMessage({type: "open-activity", id: button.dataset.id}, location.origin);
+    });
+
     mapObj.on("click", function() {
       mapObj.closePopup();
       clearRouteSelection();

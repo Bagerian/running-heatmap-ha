@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.13.0
+
+- **Year in review**: a new Year tab sums up any year on a card with a small map of your routes, best 5 km against the year before, biggest month, longest run, streak and new personal bests. **Save as picture** saves it as a PNG.
+- **Goals**: set a running goal for the year, month or week, or runs per week, on the Configuration tab. The Records page shows your progress, whether you are ahead or behind, and how much a day it takes to make it.
+- **Activity details**: press Details in a route's popup on the map, or click a date on the Records page, to see the route, its numbers, the time of every kilometre, elevation and heart-rate charts, and the records it holds.
+- **Time-lapse**: a new tab replays your routes in the order you did them, with play, a date slider, speed and **Save video**.
+- Per-kilometre times and the charts are filled in for older activities by the next update: Strava ones from the export ZIP if it is in the share folder, Garmin ones by downloading them again.
+
 ## 2.12.1
 
 - Too short is now judged by length too: a route is only left out when it stays within 200 m and is under 400 m long, or stays within 100 m. Walks that go up the road and back are no longer left out. Routes already left out as too short are checked again at the next update.

@@ -8,6 +8,7 @@ import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,7 @@ import pandas as pd
 import ha_options
 from heatmap import activities
 from heatmap import admin
+from heatmap import year_review
 from heatmap import effort_stats
 from heatmap import import_check
 from heatmap import records
@@ -343,6 +345,28 @@ class EffortTests(unittest.TestCase):
         self.assertEqual(records._best(act({"100 m": 20, "400 m": 90}), "100 m"), 20)
         self.assertIsNone(records._best(act({"100 m": 10, "400 m": 90}), "100 m"))  # doesn't fit its 400 m
 
+    def test_detail_for_the_activity_panel(self) -> None:
+        # 2 km at 4 m/s, then 1 km at 5 m/s, then 300 m at 3 m/s.
+        stats = effort_stats.compute(self._run([4.0] * 500 + [5.0] * 200 + [3.0] * 100))
+        self.assertEqual(stats["dv"], effort_stats.DETAIL_VERSION)
+        self.assertEqual(len(stats["splits"]), 3)
+        self.assertAlmostEqual(stats["splits"][0], 250, delta=2)
+        self.assertAlmostEqual(stats["splits"][2], 200, delta=2)
+        self.assertAlmostEqual(stats["rest"][0], 300, delta=5)
+        self.assertLessEqual(len(stats["elev"]), effort_stats.PROFILE_POINTS)
+        self.assertEqual(stats["hrp"][0][1], 150)
+        self.assertAlmostEqual(stats["elev"][-1][0], 3.3, delta=0.05)  # km along the route
+
+    def test_old_stats_are_filled_in_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RouteStore(Path(tmp) / "routes")
+            with patch("heatmap.route_store.read_track", return_value=self._run([4.0] * 400)):
+                store.add("s-1.gpx", Path(tmp) / "x.gpx")
+            self.assertEqual(store.needs_stats("s-"), 0)
+            store._stats["s-1.gpx"].pop("dv")  # as stored before the detail panel
+            self.assertEqual(store.needs_stats("s-"), 1)
+            self.assertIsNotNone(store.stats("s-1.gpx"))  # records keep working meanwhile
+
     def test_no_times_no_efforts(self) -> None:
         points = [p[:5] + [None] + p[6:] for p in self._run([4.0] * 400)]
         self.assertEqual(effort_stats.compute(points)["best"], {})
@@ -522,3 +546,38 @@ class OptionsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoalAndYearTests(unittest.TestCase):
+    @staticmethod
+    def _act(day: str, km: float, kind: str = "Run", best5: float | None = None) -> dict:
+        d = datetime.fromisoformat(day)
+        return {"day": d.date(), "start": d, "km": km, "secs": km * 360, "elev": 10, "type": kind, "run": kind == "Run",
+                "stats": {"best": {"5 km": best5}} if best5 else {}, "route": "x", "id": day, "source": "strava", "name": ""}
+
+    def test_goals(self) -> None:
+        config = Config()
+        self.assertIsNone(records._goals(config, []))
+        config.goal_year_km, config.goal_week_km, config.goal_week_runs = 1200, 25, 3
+        runs = [self._act("2026-12-21", 10), self._act("2026-12-22", 8), self._act("2026-12-01", 5), self._act("2025-12-30", 99)]
+        g = records._goals(config, runs, today=date(2026, 12, 23))
+        self.assertEqual(g["year_km"], 23)
+        self.assertEqual(g["week_km"], 18)  # Monday 21 Dec onwards
+        self.assertEqual(g["week_runs"], 2)
+        self.assertEqual(g["month_km"], 23)
+        self.assertEqual(len(g["cumulative"]), date(2026, 12, 23).timetuple().tm_yday)
+        self.assertEqual(g["cumulative"][-1], 23)
+
+    def test_year_review(self) -> None:
+        acts = [self._act("2025-06-01", 5, best5=1500), self._act("2026-03-01", 6, best5=1600),
+                self._act("2026-05-02", 7, best5=1450), self._act("2026-05-03", 3, "Walk")]
+        with patch.object(records, "activities", return_value=acts), patch.object(year_review, "_routes", return_value=[]):
+            y = year_review.build(Config())
+        self.assertEqual(y["years"], [2026, 2025])
+        self.assertEqual(y["year"], 2026)
+        self.assertEqual(y["km"], 16)
+        self.assertEqual(y["biggest_month"], {"month": 5, "km": 10})
+        self.assertEqual(y["best_5k"], {"secs": 1450, "before": 1500})
+        self.assertEqual(y["new_bests"], 1)  # only 2 May beat the best so far
+        self.assertEqual(y["streak"]["count"], 2)
+        self.assertEqual(dict(y["types"]), {"Run": 2, "Walk": 1})

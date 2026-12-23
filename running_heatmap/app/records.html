@@ -73,6 +73,22 @@
   .mini .value { font-size: 18px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
   .mini .extra { font-size: 11px; color: #7a7a7a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mini .extra a, .best3 .when a { border-bottom: none; }
+  .goals { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; }
+  .goals.no-year { grid-template-columns: 1fr; }
+  @media (max-width: 800px) { .goals { grid-template-columns: 1fr; } }
+  .goals .ring { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+  .goals h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .goals .state { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 12px; }
+  .goals .state.ahead { background: #14532d; color: #86efac; }
+  .goals .state.behind { background: #3a1a1a; color: #fca5a5; }
+  .goals .hint { font-size: 12px; color: var(--muted); }
+  .goals .hint b { color: #eee; }
+  .goals .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .goals .track svg { width: 100%; height: 170px; display: block; }
+  .goals .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
+  .goals .small { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+  .goals .small .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 2px 0 8px; }
+  .goals .small .done .bar div { background: #4ade80; }
   .best3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
   .best3 .card { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; background: linear-gradient(135deg, #221d12, var(--card) 75%); border-color: #3a3020; }
   .best3 .chip { background: #e5b84b22; }
@@ -132,7 +148,18 @@ const fmtPace = s => s && isFinite(s) ? `${fmtTime(s)} /km` : "—";
 const fmtKm = (km, d = 1) => `${km.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d })} km`;
 const fmtDate = iso => new Date(iso.length > 10 ? iso : iso + "T12:00").toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 const fmtClock = m => `${two(Math.floor(m / 60) % 24)}:${two(Math.round(m % 60))}`;
-const link = a => el("a", { href: LINKS[a.source](a.id), target: "_blank", rel: "noopener", title: `${a.name || a.type} · open on ${a.source === "strava" ? "Strava" : "Garmin"}` }, fmtDate(a.date));
+// A date opens the activity's details in the app; Ctrl+click still opens Strava or Garmin.
+const link = a => {
+  const inApp = window.parent !== window;
+  const e = el("a", { href: LINKS[a.source](a.id), target: "_blank", rel: "noopener",
+    title: `${a.name || a.type} · ${inApp ? "show details" : `open on ${a.source === "strava" ? "Strava" : "Garmin"}`}` }, fmtDate(a.date));
+  if (inApp) e.addEventListener("click", ev => {
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return;
+    ev.preventDefault();
+    window.parent.postMessage({ type: "open-activity", id: `${a.source}-${a.id}` }, location.origin);
+  });
+  return e;
+};
 
 const ICONS = {
   route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
@@ -197,6 +224,57 @@ function podium(title, items) {
       el("span", { class: "gap" }, r.gap || ""), mid(r), el("span", { class: "when" }, link(r.activity))))) : null);
 }
 const behind = s => Math.round(s) > 0 ? `+${fmtTime(s)}` : "same time";
+
+// Progress towards the goals set on the Configuration tab. Runs only.
+function goals(d) {
+  const g = d.goals;
+  if (!g) return [];
+  const t = g.targets, day = g.cumulative.length;
+  const nf = v => Math.round(v).toLocaleString();
+  const small = (label, value, goal, unit) => {
+    if (!goal) return null;
+    const done = value >= goal;
+    return el("div", { class: `card${done ? " done" : ""}` }, el("h3", {}, label),
+      el("div", { class: "v" }, `${unit === "runs" ? value : nf(value)} / ${unit === "runs" ? goal : nf(goal)}${unit === "runs" ? "" : " km"}${done ? " ✓" : ""}`),
+      barEl(value / goal * 100));
+  };
+  const cards = el("div", { class: "small" }, ...[
+    small("This week", g.week_km, t.week_km, "km"),
+    small("This month", g.month_km, t.month_km, "km"),
+    small("Runs this week", g.week_runs, t.week_runs, "runs"),
+  ].filter(Boolean));
+  if (!t.year_km) return section("Goals", el("div", { class: "goals no-year" }, cards));
+
+  const year = g.today.slice(0, 4), pct = Math.min(1, g.year_km / t.year_km);
+  const expected = t.year_km * day / g.days_in_year, diff = g.year_km - expected;
+  const left = t.year_km - g.year_km, daysLeft = g.days_in_year - day;
+  const r = 80, circ = 2 * Math.PI * r;
+  const ring = el("div", { class: "card ring" }, el("h3", {}, `${year} goal: ${nf(t.year_km)} km`));
+  ring.insertAdjacentHTML("beforeend", `<svg width="200" height="200" viewBox="0 0 200 200" role="img" aria-label="${Math.round(pct * 100)}% of the year goal">
+    <circle cx="100" cy="100" r="${r}" stroke="#2a2a2a" stroke-width="16" fill="none"/>
+    <circle cx="100" cy="100" r="${r}" stroke="#f0c75e" stroke-width="16" fill="none" stroke-linecap="round"
+      stroke-dasharray="${(circ * pct).toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 100 100)"/>
+    <text x="100" y="98" text-anchor="middle" fill="#fff" font-size="30" font-weight="800">${nf(g.year_km)}</text>
+    <text x="100" y="122" text-anchor="middle" fill="#9a9a9a" font-size="12">of ${nf(t.year_km)} km · ${Math.round(pct * 100)}%</text></svg>`);
+  if (left <= 0) ring.append(el("div", { class: "state ahead" }, "Goal reached 🎉"));
+  else {
+    ring.append(el("div", { class: `state ${diff >= 0 ? "ahead" : "behind"}` }, `${nf(Math.abs(diff))} km ${diff >= 0 ? "ahead of" : "behind"} schedule`));
+    const hint = el("div", { class: "hint" });
+    hint.innerHTML = daysLeft > 0 ? `To make it: <b>${(left / daysLeft).toFixed(1)} km a day</b> for the last ${daysLeft} days` : `${nf(left)} km short`;
+    ring.append(hint);
+  }
+
+  // Your distance so far against a steady pace to the goal.
+  const W = 700, H = 170, top = Math.max(t.year_km, g.year_km) * 1.05;
+  const x = i => (i / (g.days_in_year - 1)) * W, y = km => H - km / top * (H - 6);
+  const path = g.cumulative.map((km, i) => `${x(i).toFixed(1)},${y(km).toFixed(1)}`).join(" ");
+  const track = el("div", { class: "card track" }, el("h3", {}, "On track?"));
+  track.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Distance so far against a steady pace to the goal">
+    <line x1="0" y1="${H}" x2="${W}" y2="${y(t.year_km)}" stroke="#666" stroke-width="2" stroke-dasharray="6 6" vector-effect="non-scaling-stroke"/>
+    <polyline points="${path}" fill="none" stroke="#f0c75e" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>`);
+  track.append(el("div", { class: "legend" }, el("span", {}, "━ you"), el("span", {}, `┅ steady pace to ${nf(t.year_km)} km`)));
+  return section("Goals", el("div", { class: "goals" }, ring, el("div", { class: "side" }, track, cards.children.length ? cards : null)));
+}
 
 function records(d) {
   return section("Personal records", grid(...d.efforts.map(e =>
@@ -394,7 +472,7 @@ async function load() {
   if (d.without_times) $("note").replaceChildren(el("p", { class: "note" },
     `${d.without_times} of ${d.runs} runs have no times yet, so they are not in the records. Keep the Strava ZIP in the share/running-heatmap folder and press Update now. If they still show up here afterwards, their files have no times in them.`));
   if (!d.count) { $("main").replaceChildren(el("p", { class: "empty" }, "No activities yet.")); return; }
-  $("main").replaceChildren(...records(d), ...longest(d), ...speed(d), ...charts(d), ...fun(d));
+  $("main").replaceChildren(...goals(d), ...records(d), ...longest(d), ...speed(d), ...charts(d), ...fun(d));
   drawCharts(d);
 }
 load();

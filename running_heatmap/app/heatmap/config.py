@@ -102,6 +102,11 @@ class Config:
     records_from: str = ""
     # Records set in the last this many days are marked as new. 0 = never.
     new_record_days: int = 14
+    # Goals for runs, shown on the Records page. 0 = no goal.
+    goal_year_km: float = 0
+    goal_month_km: float = 0
+    goal_week_km: float = 0
+    goal_week_runs: int = 0
 
     # --- Geographic filter --------------------------------------------------
     # Manual home center. None = auto-detected from densest start-point cluster.

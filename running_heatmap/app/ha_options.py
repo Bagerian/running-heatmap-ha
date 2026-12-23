@@ -84,6 +84,10 @@ def build_config(options: dict) -> Config:
         activity_type_profiles=profiles,
         records_from=options.get("records_from") or "",
         new_record_days=int(options.get("new_record_days", 14)),
+        goal_year_km=float(options.get("goal_year_km") or 0),
+        goal_month_km=float(options.get("goal_month_km") or 0),
+        goal_week_km=float(options.get("goal_week_km") or 0),
+        goal_week_runs=int(options.get("goal_week_runs") or 0),
         max_zoom=int(options.get("max_detail") or 15),
     )
 
@@ -206,7 +210,7 @@ def _unzip(src: Path, dest: Path, store: RouteStore) -> str | None:
                 # Only the bare file name is used, so nothing can land elsewhere.
                 target = dest / "activities" / Path(name).name
                 state = store.state(route_name(target.name))
-                if state in (NO_GPS, SHORT, DELETED) or (state == OK and store.stats(route_name(target.name))):
+                if state in (NO_GPS, SHORT, DELETED) or (state == OK and store.complete(route_name(target.name))):
                     continue
                 with zf.open(name) as fin, target.open("wb") as fout:
                     shutil.copyfileobj(fin, fout)
