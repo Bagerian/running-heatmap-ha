@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.15.0
+
+- Year in review: move and zoom the map on the card. Drag it, scroll or use the − and + buttons; **Reset** fits all routes again. Each year remembers its view, and Save as picture saves what you see.
+
 ## 2.14.1
 
 - Year in review: the card is now the poster design: your routes fill the card, with "MY YEAR OF RUNNING", the year in outline, and your total distance and highlights at the bottom. Saved pictures are 1080 × 1520.

@@ -57,7 +57,7 @@ The time per kilometre and the charts are worked out from the original file. For
 
 ## Year in review
 
-The **Year** tab sums up a year on a poster-style card: your routes fill the card, with your total distance, number of activities, time, climbing, best 5 km against the year before, longest activity, top month and longest streak. Beside the card you'll find every day of the year, your distance month by month (last year in grey next to it), what time of day you usually start, and the year in numbers. Pick another year from the list. The background list puts your routes on a dark map (Stadia Alidade Smooth Dark) or a topographic map (Esri) instead of black. **Save as picture** saves the card as a PNG to keep or send. It is made in your browser.
+The **Year** tab sums up a year on a poster-style card: your routes fill the card, with your total distance, number of activities, time, climbing, best 5 km against the year before, longest activity, top month and longest streak. Beside the card you'll find every day of the year, your distance month by month (last year in grey next to it), what time of day you usually start, and the year in numbers. Drag the map on the card to move it, and scroll or use **−** and **+** below it to zoom. **Reset** fits all your routes again. Each year remembers its own view in your browser. Pick another year from the list. The background list puts your routes on a dark map (Stadia Alidade Smooth Dark) or a topographic map (Esri) instead of black. **Save as picture** saves the card as a PNG to keep or send. It is made in your browser.
 
 The dark map comes from Stadia Maps and needs your Stadia API key in the **stadia_api_key** setting on the Configuration tab (free at stadiamaps.com).
 

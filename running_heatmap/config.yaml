@@ -1,5 +1,5 @@
 name: Running Heatmap
-version: "2.14.1"
+version: "2.15.0"
 slug: running_heatmap
 description: Interactive heatmap of your runs, hikes and rides from Garmin Connect and a Strava export
 url: https://github.com/Bagerian/running-heatmap-ha

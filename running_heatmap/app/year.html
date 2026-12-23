@@ -27,6 +27,12 @@
   .facts .k { font-size: 11px; color: var(--muted); }
   .facts .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .note { font-size: 12px; color: var(--muted); }
+  #card { cursor: grab; touch-action: none; user-select: none; }
+  #card.dragging { cursor: grabbing; }
+  .mapbar { display: flex; align-items: center; gap: 6px; margin-top: 8px; max-width: 480px; font-size: 12px; color: var(--muted); }
+  .mapbar span { flex: 1; }
+  .mapbar button { background: #262626; color: #eee; border: 1px solid #333; border-radius: 8px; padding: 4px 10px; font: inherit; cursor: pointer; min-width: 30px; }
+  .mapbar button:hover { background: #303030; }
   .side .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   @media (max-width: 1100px) { .side .pair { grid-template-columns: 1fr; } }
   .side .pair .facts { grid-template-columns: 1fr 1fr; }
@@ -93,7 +99,7 @@ async function load(year) {
   }
   $("year").replaceChildren(...data.years.map(y => el("option", { value: y }, String(y))));
   $("year").value = data.year;
-  $("main").replaceChildren(card(data), side(data));
+  $("main").replaceChildren(cardBox(data), side(data));
 }
 
 // The shareable card: one SVG, so the picture is exactly what is shown.
@@ -117,23 +123,24 @@ function card(d) {
   // Your routes fill the card, centred on where most of them are.
   const g = svg("g", { "clip-path": "url(#box)" });
   g.append(svg("rect", { width: W, height: H, fill: "url(#bg)" }));
-  const fit = home(d.routes);
   const bg = BASEMAPS[$("bg").value];
-  if (fit) {
-    const area = { x: 30, y: 90, w: W - 60, h: 470 };
-    const scale = Math.min(area.w / fit.w, area.h / fit.h);
-    const ox = area.x + (area.w - fit.w * scale) / 2, oy = area.y + (area.h - fit.h * scale) / 2;
+  const view = cardView(d);
+  const layer = svg("g");
+  g.append(layer);
+  s.layer = layer; s.view = view;
+  if (view) {
+    const { scale } = view;
     if (bg) {
       const tiles = svg("g");
-      g.append(tiles);
-      tilesReady = addTiles(tiles, bg, { x: fit.x - ox / scale, y: fit.y - oy / scale, scale }, W, H, 0, 0);
+      layer.append(tiles);
+      tilesReady = addTiles(tiles, bg, view, W, H, 0, 0);
       if (bg.dim) g.append(svg("rect", { width: W, height: H, fill: "#000", "fill-opacity": bg.dim }));
     }
     for (const r of d.routes) {
-      const pts = r.points.map(([lat, lon]) => { const [x, y] = merc(lat, lon); return `${(ox + (x - fit.x) * scale).toFixed(1)},${(oy + (y - fit.y) * scale).toFixed(1)}`; }).join(" ");
+      const pts = r.points.map(([lat, lon]) => { const [x, y] = merc(lat, lon); return `${((x - view.x) * scale).toFixed(1)},${((y - view.y) * scale).toFixed(1)}`; }).join(" ");
       const colour = d.colours[r.type] || "#db2777";
-      g.append(svg("polyline", { points: pts, fill: "none", stroke: colour, "stroke-width": 7.2, "stroke-opacity": 0.12, "stroke-linejoin": "round" }));
-      g.append(svg("polyline", { points: pts, fill: "none", stroke: colour, "stroke-width": 1.8, "stroke-opacity": 0.8, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      layer.append(svg("polyline", { points: pts, fill: "none", stroke: colour, "stroke-width": 7.2, "stroke-opacity": 0.12, "stroke-linejoin": "round" }));
+      layer.append(svg("polyline", { points: pts, fill: "none", stroke: colour, "stroke-width": 1.8, "stroke-opacity": 0.8, "stroke-linejoin": "round", "stroke-linecap": "round" }));
     }
   }
   g.append(svg("rect", { width: W, height: 130, fill: "url(#topfade)" }));
@@ -166,6 +173,79 @@ function card(d) {
   return s;
 }
 
+// Where the card's map looks: the routes fitted to the middle of the card, moved and zoomed
+// as the user dragged it. Each year's adjustment is remembered in this browser.
+const CARD_AREA = { x: 30, y: 90, w: 480, h: 470 };
+let adjust = {};
+try { adjust = JSON.parse(localStorage.getItem("year-view") || "{}") || {}; } catch { adjust = {}; }
+function saveAdjust() { try { localStorage.setItem("year-view", JSON.stringify(adjust)); } catch { /* storage off */ } }
+
+function cardView(d) {
+  const fit = home(d.routes);
+  if (!fit) return null;
+  const a = adjust[d.year] || { zoom: 1, cx: fit.x + fit.w / 2, cy: fit.y + fit.h / 2 };
+  const scale = Math.min(CARD_AREA.w / fit.w, CARD_AREA.h / fit.h) * a.zoom;
+  return { x: a.cx - (CARD_AREA.x + CARD_AREA.w / 2) / scale, y: a.cy - (CARD_AREA.y + CARD_AREA.h / 2) / scale, scale, fit, a };
+}
+
+// The card with its map controls. Drag to move, scroll or use the buttons to zoom.
+function cardBox(d) {
+  const box = el("div", { class: "cardbox" });
+  let shown = card(d), timer = 0, drag = null;
+  const draw = () => { clearTimeout(timer); const next = card(d); box.replaceChild(next, shown); shown = next; hook(); };
+  const later = () => { clearTimeout(timer); timer = setTimeout(draw, 250); };
+  // Until the card is drawn again, move what is there to where it will be.
+  const preview = () => {
+    const was = shown.view, now = cardView(d);
+    if (!was || !now) return;
+    const k = now.scale / was.scale;
+    shown.layer.setAttribute("transform", `translate(${((was.x - now.x) * now.scale).toFixed(1)} ${((was.y - now.y) * now.scale).toFixed(1)}) scale(${k.toFixed(4)})`);
+  };
+  const current = () => { const v = cardView(d); if (v && !adjust[d.year]) adjust[d.year] = { ...v.a }; return v; };
+  const units = () => 540 / shown.getBoundingClientRect().width;
+  const zoomAt = (f, px = CARD_AREA.x + CARD_AREA.w / 2, py = CARD_AREA.y + CARD_AREA.h / 2) => {
+    const v = current();
+    if (!v) return;
+    const a = adjust[d.year];
+    const zoom = Math.max(0.3, Math.min(60, a.zoom * f));
+    f = zoom / a.zoom;
+    // Keep the point under the pointer where it is.
+    const mx = v.x + px / v.scale, my = v.y + py / v.scale;
+    a.cx = mx - (mx - a.cx) / f; a.cy = my - (my - a.cy) / f; a.zoom = zoom;
+    saveAdjust(); preview(); later();
+  };
+  function hook() {
+    shown.addEventListener("pointerdown", e => {
+      if (!current()) return;
+      drag = { x: e.clientX, y: e.clientY, cx: adjust[d.year].cx, cy: adjust[d.year].cy };
+      shown.setPointerCapture(e.pointerId); shown.classList.add("dragging");
+    });
+    shown.addEventListener("pointermove", e => {
+      if (!drag) return;
+      const a = adjust[d.year], v = cardView(d), u = units();
+      a.cx = drag.cx - (e.clientX - drag.x) * u / v.scale;
+      a.cy = drag.cy - (e.clientY - drag.y) * u / v.scale;
+      preview();
+    });
+    const end = () => { if (!drag) return; drag = null; shown.classList.remove("dragging"); saveAdjust(); draw(); };
+    shown.addEventListener("pointerup", end);
+    shown.addEventListener("pointercancel", end);
+    shown.addEventListener("wheel", e => {
+      e.preventDefault();
+      const r = shown.getBoundingClientRect(), u = units();
+      zoomAt(Math.exp(-e.deltaY * 0.0015), (e.clientX - r.left) * u, (e.clientY - r.top) * u);
+    }, { passive: false });
+  }
+  hook();
+  const button = (label, title, fn) => { const b = el("button", { type: "button", title, "aria-label": title }, label); b.onclick = fn; return b; };
+  box.append(shown, el("div", { class: "mapbar" },
+    el("span", {}, "Drag the map to move it, scroll to zoom"),
+    button("−", "Zoom out", () => zoomAt(1 / 1.4)),
+    button("+", "Zoom in", () => zoomAt(1.4)),
+    button("Reset", "Fit all routes again", () => { delete adjust[d.year]; saveAdjust(); draw(); })));
+  return box;
+}
+
 function delta(diff) {
   const faster = diff < 0;
   return [`${faster ? "−" : "+"}${fmtTime(Math.abs(diff))}`, faster ? "#4ade80" : "#f87171"];
@@ -177,6 +257,19 @@ const BASEMAPS = {
   topo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: "Tiles © Esri", dim: 0.45 },
 };
 let tilesReady = Promise.resolve(), stadiaKey = "";
+
+// Tiles as data URIs, kept while the page is open so moving the map doesn't load them again.
+const tileUris = new Map();
+function tileData(url) {
+  if (!tileUris.has(url)) {
+    tileUris.set(url, fetch(url).then(r => r.ok ? r.blob() : null).then(blob => blob && new Promise(done => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result);
+      reader.readAsDataURL(blob);
+    })).catch(() => null).then(uri => { if (!uri) tileUris.delete(url); return uri; }));
+  }
+  return tileUris.get(url);
+}
 
 // Fill a group with the tiles under a view {x, y, scale} of w × h pixels placed at (left, top).
 function addTiles(group, bg, view, w, h, left, top) {
@@ -190,11 +283,7 @@ function addTiles(group, bg, view, w, h, left, top) {
     const image = svg("image", { x: (left + (tx / n - view.x) * view.scale).toFixed(2), y: (top + (ty / n - view.y) * view.scale).toFixed(2),
       width: (size + 0.6).toFixed(2), height: (size + 0.6).toFixed(2), preserveAspectRatio: "none" });
     group.append(image);
-    jobs.push(fetch(bg.url(z, ((tx % n) + n) % n, ty)).then(r => r.ok ? r.blob() : null).then(blob => blob && new Promise(done => {
-      const reader = new FileReader();
-      reader.onload = () => { image.setAttribute("href", reader.result); done(); };
-      reader.readAsDataURL(blob);
-    })).catch(() => null));
+    jobs.push(tileData(bg.url(z, ((tx % n) + n) % n, ty)).then(uri => { if (uri) image.setAttribute("href", uri); }));
   }
   return Promise.all(jobs);
 }
@@ -315,7 +404,7 @@ $("year").onchange = () => load($("year").value);
 try { $("bg").value = localStorage.getItem("year-bg") || "none"; } catch { /* storage off */ }
 $("bg").onchange = () => {
   try { localStorage.setItem("year-bg", $("bg").value); } catch { /* storage off */ }
-  if (data && data.year) $("main").replaceChildren(card(data), side(data));
+  if (data && data.year) $("main").replaceChildren(cardBox(data), side(data));
 };
 load();
 </script>
