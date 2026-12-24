@@ -44,51 +44,9 @@ _TRACK_SUFFIXES = (".fit", ".fit.gz", ".gpx", ".gpx.gz", ".tcx", ".tcx.gz")
 _RIDES = [ActivityType.RIDE, ActivityType.MOUNTAIN_BIKE_RIDE, ActivityType.GRAVEL_RIDE]
 
 
-# Name used in this app -> (group, name) in config.yaml.
-FIELDS = {
-    "garmin_api_key": ("garmin", "api_key"),
-    "garmin_key_created": ("garmin", "key_created"),
-    "garmin_key_valid": ("garmin", "key_valid"),
-    "update_every_hours": ("garmin", "update_every_hours"),
-    "goal_year_km": ("goals", "year_km"),
-    "goal_month_km": ("goals", "month_km"),
-    "goal_week_km": ("goals", "week_km"),
-    "goal_week_runs": ("goals", "week_runs"),
-    "records_from": ("records", "count_from"),
-    "new_record_days": ("records", "new_days"),
-    "include_walks": ("map", "include_walks"),
-    "include_rides": ("map", "include_rides"),
-    "max_detail": ("map", "detail"),
-    "stadia_api_key": ("map", "stadia_api_key"),
-}
-
-
-def flatten(options: dict) -> dict:
-    """Options as stored -> {name: value}. Before 2.20.0 they had no groups;
-    a value still stored that way wins, as the grouped one is only the default."""
-    flat = {}
-    for name, (group, key) in FIELDS.items():
-        inner = options.get(group)
-        value = inner.get(key) if isinstance(inner, dict) else None
-        if options.get(name) is not None:
-            value = options[name]
-        if value is not None:
-            flat[name] = value
-    return flat
-
-
-def grouped(flat: dict) -> dict:
-    """The reverse, as Home Assistant stores it."""
-    out: dict = {}
-    for name, value in flat.items():
-        group, key = FIELDS[name]
-        out.setdefault(group, {})[key] = value
-    return out
-
-
 def load_options() -> dict:
     try:
-        return flatten(json.loads(OPTIONS_PATH.read_text()))
+        return json.loads(OPTIONS_PATH.read_text())
     except FileNotFoundError:
         return {}
 
@@ -104,13 +62,14 @@ def apply_environment(options: dict) -> None:
 
 
 # How long a Garmin key can last, as offered on the Garmin Connect website.
-KEY_DAYS = {"30 days": 30, "90 days": 90, "180 days": 180, "1 year": 365}
+KEY_DAYS = {"30 days": 30, "90 days": 90, "180 days": 180, "1 year": 365, "Not sure": 365}
+NO_REMINDER = "No reminder"
 WARN_DAYS = 21
 
 
 def garmin_key_expiry(options: dict, today: date | None = None) -> dict | None:
     """When the Garmin key expires. None without a key or a usable date."""
-    if not (options.get("garmin_api_key") or "").strip():
+    if not (options.get("garmin_api_key") or "").strip() or options.get("garmin_key_valid") == NO_REMINDER:
         return None
     try:
         created = date.fromisoformat((options.get("garmin_key_created") or "").strip())

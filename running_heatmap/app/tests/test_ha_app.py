@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import json
 import tempfile
 import unittest
 import zipfile
@@ -29,6 +30,7 @@ from heatmap import year_review
 from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
 from heatmap.config import Config
+from heatmap.config import LOCAL_ZONE
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
 from heatmap.route_store import OK
@@ -566,6 +568,8 @@ class GarminKeyTests(unittest.TestCase):
         self.assertTrue(key("2026-01-01", "30 days", date(2026, 1, 24))["warn"])
         self.assertEqual(key("2026-01-01", "30 days", date(2026, 2, 2))["days_left"], -2)
         self.assertIsNone(key("", "1 year", date(2026, 1, 1)))
+        self.assertIsNone(key("2026-01-01", "No reminder", date(2026, 12, 31)))
+        self.assertEqual(key("2026-01-01", "Not sure", date(2026, 1, 1))["days_left"], 365)
         self.assertIsNone(key("2026-02-31", "1 year", date(2026, 3, 1)))
         self.assertIsNone(key("2026-01-01", "1 year", date(2026, 3, 1), api_key=""))
 
@@ -585,60 +589,82 @@ class SettingsTests(unittest.TestCase):
             self.addCleanup(p.stop)
         return sent
 
+    def _data(self, options: dict) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "options.json").write_text(json.dumps(options))
+        for p in (
+            patch.object(ha_options, "OPTIONS_PATH", root / "options.json"),
+            patch.object(ha_settings, "DATA_ROOT", root),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        return root
+
     def test_keys_stay_hidden_and_other_settings_are_kept(self) -> None:
-        stored = {"garmin": {"api_key": "secret-1"}, "map": {"stadia_api_key": "!secret stadia", "detail": 15}}
+        stored = {"garmin_api_key": "secret-1", "stadia_api_key": "!secret stadia", "max_detail": 15}
         sent = self._supervisor(stored)
         self.assertEqual(ha_settings.read(), {"garmin_api_key": True, "stadia_api_key": True, "max_detail": 15})
         self.assertEqual(ha_settings.key("garmin_api_key"), "secret-1")
         with self.assertRaises(ha_settings.SettingsError):
             ha_settings.key("other")
         ha_settings.save({"max_detail": 14})
-        self.assertEqual(sent, [{"garmin": stored["garmin"], "map": stored["map"] | {"detail": 14}}])
+        self.assertEqual(sent, [stored | {"max_detail": 14}])
         for wrong in ({}, {"boot": "manual"}):
             with self.assertRaises(ha_settings.SettingsError):
                 ha_settings.save(wrong)
 
-    def test_settings_without_groups_are_moved(self) -> None:
-        # Home Assistant adds the new defaults to what the user saved before.
-        stored = {
-            "garmin": {"api_key": "", "key_valid": "1 year"}, "map": {"detail": 15, "include_walks": False},
-            "garmin_api_key": "k", "include_walks": True, "goal_year_km": 0, "garmin_key_created": None,
-        }  # fmt: skip
-        sent = self._supervisor(stored)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "options.json"
-            path.write_text("{}")
-            with patch.object(ha_options, "OPTIONS_PATH", path):
-                ha_settings.migrate()
-                options = ha_options.load_options()
-        self.assertEqual(
-            sent,
-            [{"garmin": {"api_key": "k", "key_valid": "1 year"}, "goals": {"year_km": 0},
-              "map": {"include_walks": True, "detail": 15}}],
-        )  # fmt: skip
-        self.assertEqual((options["garmin_api_key"], options["include_walks"], options["max_detail"]), ("k", True, 15))
+    def test_settings_in_groups_are_moved_back(self) -> None:
+        # Home Assistant adds the defaults to what 2.20.0 saved.
+        sent = self._supervisor(
+            {"garmin_api_key": "", "include_walks": False, "max_detail": 15, "garmin": {"api_key": "k"}}
+            | {"map": {"include_walks": True, "detail": 13}}
+        )
+        self._data({"garmin_api_key": "", "include_walks": False, "max_detail": 15})
+        ha_settings._ungroup()
+        self.assertEqual(sent, [{"garmin_api_key": "k", "include_walks": True, "max_detail": 13}])
+        self.assertEqual(ha_options.load_options(), sent[0])
 
     def test_nothing_to_move(self) -> None:
-        sent = self._supervisor({"garmin": {"api_key": "k"}})
-        ha_settings.migrate()
+        sent = self._supervisor({"garmin_api_key": "k"})
+        ha_settings._ungroup()
         self.assertEqual(sent, [])
+
+    def test_new_key_gets_todays_date(self) -> None:
+        today = datetime.now(LOCAL_ZONE).date().isoformat()
+
+        def start(root: Path, options: dict) -> str:
+            (root / "options.json").write_text(json.dumps(options))
+            ha_settings._date_new_key()
+            return ha_options.load_options().get("garmin_key_created", "")
+
+        self._supervisor({})
+        root = self._data({})
+        (root / "outputs").mkdir()
+        # A key from before this version: its age is unknown.
+        self.assertEqual(start(root, {"garmin_api_key": "a"}), "")
+        self.assertEqual(start(root, {"garmin_api_key": "b"}), today)
+        self.assertEqual(start(root, {"garmin_api_key": "b", "garmin_key_created": "2026-01-02"}), "2026-01-02")
+        # A new key with its own date, one without, and one without a reminder.
+        self.assertEqual(start(root, {"garmin_api_key": "c", "garmin_key_created": "2026-03-04"}), "2026-03-04")
+        self.assertEqual(start(root, {"garmin_api_key": "d", "garmin_key_created": "2026-03-04"}), today)
+        self.assertEqual(
+            start(root, {"garmin_api_key": "e", "garmin_key_created": today, "garmin_key_valid": "No reminder"}), today
+        )
+        self.assertNotIn('"e"', (root / "garmin_key.json").read_text())
 
     def test_settings_match_the_app_configuration(self) -> None:
         page = (Path(ha_settings.__file__).parent / "settings.html").read_text()
-        for name in ha_options.FIELDS:
+        for name in ha_settings.NAMES:
             self.assertIn(f'["{name}", ', page)
+        self.assertEqual(set(ha_settings.GROUPED.values()), ha_settings.NAMES)
         path = Path(ha_settings.__file__).parent.parent / "config.yaml"
         if not path.exists():  # not part of the installed app
             self.skipTest("config.yaml not here")
-        options, schema = path.read_text().split("\noptions:\n")[1].split("\nschema:\n")
-        for block in (options, schema):
-            found, group = [], ""
-            for line in block.splitlines():
-                if line.startswith("    "):
-                    found.append((group, line.split(":")[0].strip()))
-                else:
-                    group = line.strip().rstrip(":")
-            self.assertEqual(found, list(ha_options.FIELDS.values()))
+        for block in path.read_text().split("\noptions:\n")[1].split("\nschema:\n"):
+            names = {line.split(":")[0].strip() for line in block.splitlines() if not line.strip().startswith("#")}
+            self.assertEqual(names, ha_settings.NAMES)
 
 
 class UploadTests(unittest.TestCase):

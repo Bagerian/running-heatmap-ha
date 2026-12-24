@@ -27,37 +27,20 @@ With the date filled in, the heatmap reminds you three weeks before the key expi
 
 ## Settings
 
-**Garmin Connect**
-
 | Setting | What it does |
 |---|---|
 | Garmin API key | Turns on the import of new activities. |
-| Key created on | The day you created the key, for example `2026-12-24`. Turns on the reminder before it expires. Empty means no reminder. |
-| Key valid for | How long the key lasts: 30 days, 90 days, 180 days or 1 year, as chosen on the Garmin website. |
+| Garmin key created on | The day you created the key, for example `2026-12-24`. Turns on the reminder before it expires. Filled in with today's date when you add a new key; change it if you made the key earlier. |
+| Garmin key valid for | How long the key lasts: 30 days, 90 days, 180 days or 1 year, as chosen on the Garmin website. **Not sure** counts as 1 year, **No reminder** turns the reminder off. |
+| Records from / Count runs from | Day from which runs count for personal records and speed stats, for example `2026-05-01`. Empty, the default, uses all runs. |
+| New record for (days) | How long a record is marked as new on the Records page, counted from the day of the activity. `0` turns it off. Default 14. |
+| Goal for the year / per month / per week (km), Runs per week | Running goals shown at the top of the Records page. `0` means no goal. |
 | Update every (hours) | How often to check for new activities. `0` turns the schedule off. |
-
-**Running goals**
-
-| Setting | What it does |
-|---|---|
-| This year, Each month, Each week (km), Runs each week | Goals shown at the top of the Records page. `0` means no goal. |
-
-**Records**
-
-| Setting | What it does |
-|---|---|
-| Count runs from | Day from which runs count for personal records and speed stats, for example `2026-05-01`. Empty, the default, uses all runs. |
-| Mark new records for (days) | How long a record is marked as new on the Records page, counted from the day of the activity. `0` turns it off. Default 14. |
-
-**Map**
-
-| Setting | What it does |
-|---|---|
-| Include walks, Include rides | Adds those activity types. |
 | Map detail | 12 to 17. Higher is sharper when zoomed in, but needs several times more time, memory and disk space per step. The app lowers it by itself when memory is short. |
+| Include walks / rides | Adds those activity types. |
 | Stadia Maps API key | Adds two extra background maps, and the dark map on the Year and Time-lapse pages. |
 
-Change them in the heatmap under **Settings**: **Save and restart** applies them by itself. Saved keys are hidden until you press **Show**. The same settings are on the app's **Configuration** tab in Home Assistant; restart the app after changing them there.
+Change them in the heatmap under **Settings**: **Save and restart** applies them by itself. Saved keys are hidden until you press the eye in the field. The same settings are on the app's **Configuration** tab in Home Assistant; restart the app after changing them there.
 
 ## Records
 

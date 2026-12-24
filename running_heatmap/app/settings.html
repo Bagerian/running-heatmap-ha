@@ -16,6 +16,11 @@
   label { flex: 1; font-weight: 600; }
   input, select { font: inherit; color: #eee; background: #262626; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px 9px; width: 130px; box-sizing: border-box; color-scheme: dark; }
   .wide .row { flex-wrap: wrap; } .wide label { flex: 1 0 100%; } .wide input { flex: 1; width: auto; min-width: 0; }
+  .key { position: relative; flex: 1; display: flex; min-width: 0; }
+  .key input { padding-right: 42px; text-overflow: ellipsis; }
+  .key input::-ms-reveal { display: none; }
+  button.eye { position: absolute; right: 2px; top: 0; bottom: 0; padding: 0 9px; background: none; color: #d0d0d0; display: flex; align-items: center; }
+  button.eye:hover { color: #fff; }
   input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
   input:invalid { border-color: var(--bad); }
   .unit { color: var(--muted); font-size: 12px; width: 34px; }
@@ -41,14 +46,20 @@ const el = (tag, attrs = {}, ...kids) => {
   e.append(...kids.filter(k => k != null && k !== false));
   return e;
 };
+// An eye, and a line across it while the key is visible.
+const eyeIcon = open => {
+  const box = document.createElement("span");
+  box.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 4.500C7 4.500 2.730 7.610 1 12c1.730 4.390 6 7.500 11 7.500s9.270-3.110 11-7.500c-1.730-4.390-6-7.500-11-7.500M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10m0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/>${open ? '<path d="M4 3 21 20" stroke="#262626" stroke-width="5"/><path d="M4 3 21 20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' : ""}</svg>`;
+  return box.firstChild;
+};
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
 
 // Limits as in config.yaml. Home Assistant checks them again when saving.
 const GROUPS = [
   ["Garmin Connect", [
     ["garmin_api_key", "Garmin API key", "key", {}, () => ["Adds new activities by itself. Create one on ", link("https://connect.garmin.com/app/settings/personalApiToken", "Garmin Connect"), "."]],
-    ["garmin_key_created", "Key created on", "date", {}, "You get a reminder before the key expires. Leave empty for no reminder."],
-    ["garmin_key_valid", "Key valid for", "select", { options: ["30 days", "90 days", "180 days", "1 year"] }, "The same choice you made on the Garmin website."],
+    ["garmin_key_created", "Key created on", "date", {}, "You get a reminder before the key expires."],
+    ["garmin_key_valid", "Key valid for", "select", { options: ["30 days", "90 days", "180 days", "1 year", "Not sure", "No reminder"] }, "The same choice you made on the Garmin website. Not sure counts as 1 year."],
     ["update_every_hours", "Update every", "number", { min: 0, max: 168, step: 1, unit: "hours" }, "How often to look for new activities. 0 means only at start or when you press Update now."],
   ]],
   ["Running goals", [
@@ -85,8 +96,15 @@ function field([name, label, kind, opts = {}, help]) {
     const typed = () => { const t = input.value.trim(); return t && t !== stored ? t : null; };
     f.value = () => remove ? "" : typed();
     f.changed = () => remove || typed() !== null;
-    const eye = el("button", { type: "button", class: "plain" }, "Show");
-    const hide = () => { input.type = "password"; eye.textContent = "Show"; if (!typed()) input.value = ""; };
+    const eye = el("button", { type: "button", class: "eye" });
+    const look = shown => {
+      input.type = shown ? "text" : "password";
+      eye.replaceChildren(eyeIcon(shown));
+      eye.title = shown ? "Hide the key" : "Show the key";
+      eye.setAttribute("aria-label", eye.title);
+    };
+    look(false);
+    const hide = () => { look(false); if (!typed()) input.value = ""; };
     eye.onclick = async () => {
       if (input.type === "text") { hide(); return; }
       if (!input.value && isSet) {
@@ -98,9 +116,9 @@ function field([name, label, kind, opts = {}, help]) {
         } catch { say("The key could not be loaded. Try again.", "bad"); return; }
         finally { eye.disabled = false; }
       }
-      input.type = "text"; eye.textContent = "Hide";
+      look(true);
     };
-    extra.push(eye);
+    f.eye = eye;
     if (isSet) {
       const b = el("button", { type: "button", class: "plain" }, "Remove");
       b.onclick = () => { remove = !remove; input.value = ""; hide(); input.disabled = eye.disabled = remove; b.textContent = remove ? "Keep" : "Remove"; input.placeholder = remove ? "Will be removed" : "Saved (hidden)"; check(); };
@@ -127,9 +145,10 @@ function field([name, label, kind, opts = {}, help]) {
     if (unit != null) extra.push(el("span", { class: "unit" }, unit));
   }
   f.input = input;
+  const box = kind === "key" ? el("span", { class: "key" }, input, f.eye) : input;
   fields[name] = f;
   const text = typeof help === "function" ? help() : help ? [help] : null;
-  return el("div", { class: `field${kind === "key" ? " wide" : ""}` }, el("div", { class: "row" }, el("label", { for: id }, label), input, ...extra),
+  return el("div", { class: `field${kind === "key" ? " wide" : ""}` }, el("div", { class: "row" }, el("label", { for: id }, label), box, ...extra),
     text && el("p", { class: "help" }, ...text));
 }
 

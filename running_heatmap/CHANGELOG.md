@@ -1,8 +1,15 @@
 # Changelog
 
+## 2.20.1
+
+- The options on the Configuration tab in Home Assistant are back in one plain list, without groups. Your saved settings are moved back by themselves.
+- **Garmin key valid for** is now a dropdown there, as in Settings. New choices: **Not sure** (counts as 1 year) and **No reminder**.
+- **Garmin key created on** is filled in with today's date when you save a new key there and restart the app.
+- Settings: an eye inside the field shows and hides an API key.
+
 ## 2.20.0
 
-- The options on the app's Configuration tab in Home Assistant are now sorted into the same four groups as the heatmap's Settings tab: Garmin Connect, Running goals, Records and Map. They also have the same names, order and texts. Your saved settings are moved over by themselves.
+- The options on the Configuration tab in Home Assistant were sorted into groups (undone in 2.20.1).
 
 ## 2.19.0
 

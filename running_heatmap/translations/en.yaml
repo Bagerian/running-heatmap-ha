@@ -1,52 +1,43 @@
 configuration:
-  garmin:
-    name: Garmin Connect
-    description: The same settings are in the heatmap itself, on the Settings tab.
-    fields:
-      api_key:
-        name: Garmin API key
-        description: Adds new activities by itself. Create one at connect.garmin.com under Settings > Personal API Key.
-      key_created:
-        name: Key created on
-        description: Year-month-day, for example 2026-12-24. You get a reminder before the key expires. Leave empty for no reminder.
-      key_valid:
-        name: Key valid for
-        description: The same choice you made on the Garmin website.
-      update_every_hours:
-        name: Update every (hours)
-        description: How often to look for new activities. 0 means only at start or when you press Update now.
-  goals:
-    name: Running goals
-    description: Shown at the top of the Records page. 0 means no goal.
-    fields:
-      year_km:
-        name: This year (km)
-      month_km:
-        name: Each month (km)
-      week_km:
-        name: Each week (km)
-      week_runs:
-        name: Runs each week
-  records:
-    name: Records
-    fields:
-      count_from:
-        name: Count runs from
-        description: Year-month-day, for example 2026-05-01. For personal records and speed stats, in case older recordings are less accurate. Leave empty to use all runs.
-      new_days:
-        name: Mark new records for (days)
-        description: Counted from the day of the activity. 0 turns the marking off.
-  map:
-    name: Map
-    fields:
-      include_walks:
-        name: Include walks
-      include_rides:
-        name: Include rides
-        description: Outdoor cycling. Adds time to each update.
-      detail:
-        name: Map detail
-        description: 12 to 17. Each step up needs several times more time, memory and disk space. 15 suits most devices.
-      stadia_api_key:
-        name: Stadia Maps API key
-        description: Optional. Adds the dark map and two more backgrounds. Free at stadiamaps.com.
+  garmin_api_key:
+    name: Garmin API key
+    description: Adds new activities by itself. Create the key at connect.garmin.com under Settings > Personal API Key. Leave empty if you only use a Strava export.
+  garmin_key_created:
+    name: Garmin key created on
+    description: Filled in with today's date by itself when you save a new key and restart the app. Change it if you made the key earlier, as year-month-day, for example 2026-12-24. The app reminds you before the key expires.
+  garmin_key_valid:
+    name: Garmin key valid for
+    description: The same choice you made on the Garmin Connect website when you created the key. Not sure counts as 1 year.
+  records_from:
+    name: Records from
+    description: Personal records and speed stats only use runs from this day on, for example 2026-05-01. Older recordings can be less accurate. Leave empty to use all runs.
+  new_record_days:
+    name: New record for (days)
+    description: How many days a record is marked as new on the Records page, counted from the day of the activity. 0 turns the marking off.
+  goal_year_km:
+    name: Goal for the year (km)
+    description: How far you want to run this year. Shown on the Records page with how far ahead or behind you are. 0 means no goal.
+  goal_month_km:
+    name: Goal per month (km)
+    description: Running distance you aim for each month. 0 means no goal.
+  goal_week_km:
+    name: Goal per week (km)
+    description: Running distance you aim for each week, Monday to Sunday. 0 means no goal.
+  goal_week_runs:
+    name: Runs per week
+    description: How many runs you aim for each week. 0 means no goal.
+  update_every_hours:
+    name: Update every (hours)
+    description: How often to look for new Garmin activities. 0 means only when the app starts or you press Update now.
+  max_detail:
+    name: Map detail
+    description: 12 to 17. Each step up needs several times more time, memory and disk space. 15 suits most devices.
+  include_walks:
+    name: Include walks
+    description: Show walks as well as runs, trail runs and hikes.
+  include_rides:
+    name: Include rides
+    description: Show outdoor cycling as well. Adds time to each update.
+  stadia_api_key:
+    name: Stadia Maps API key (optional)
+    description: Adds two extra background maps, and the dark map on the Year and Time-lapse pages. Free at stadiamaps.com.

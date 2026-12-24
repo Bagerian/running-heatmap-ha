@@ -1,5 +1,5 @@
 name: Running Heatmap
-version: "2.20.0"
+version: "2.20.1"
 slug: running_heatmap
 description: Interactive heatmap of your runs, hikes and rides from Garmin Connect and a Strava export
 url: https://github.com/Bagerian/running-heatmap-ha
@@ -19,40 +19,33 @@ map:
 backup_exclude:
   - "outputs/*"
 options:
-  garmin:
-    api_key: ""
-    key_created: ""
-    key_valid: 1 year
-    update_every_hours: 24
-  goals:
-    year_km: 0
-    month_km: 0
-    week_km: 0
-    week_runs: 0
-  records:
-    count_from: ""
-    new_days: 14
-  map:
-    include_walks: false
-    include_rides: false
-    detail: 15
-    stadia_api_key: ""
+  garmin_api_key: ""
+  garmin_key_created: ""
+  garmin_key_valid: 1 year
+  records_from: ""
+  new_record_days: 14
+  goal_year_km: 0
+  goal_month_km: 0
+  goal_week_km: 0
+  goal_week_runs: 0
+  update_every_hours: 24
+  max_detail: 15
+  include_walks: false
+  include_rides: false
+  stadia_api_key: ""
 schema:
-  garmin:
-    api_key: password?
-    key_created: 'match(^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$)?'
-    key_valid: list(30 days|90 days|180 days|1 year)
-    update_every_hours: int(0,168)
-  goals:
-    year_km: float(0,100000)
-    month_km: float(0,10000)
-    week_km: float(0,3000)
-    week_runs: int(0,21)
-  records:
-    count_from: 'match(^(\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$)?'
-    new_days: int(0,365)
-  map:
-    include_walks: bool
-    include_rides: bool
-    detail: int(12,17)
-    stadia_api_key: password?
+  garmin_api_key: password?
+  garmin_key_created: 'match(^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$)?'
+  # Home Assistant shows six or more choices as a dropdown, fewer as buttons.
+  garmin_key_valid: list(30 days|90 days|180 days|1 year|Not sure|No reminder)
+  records_from: 'match(^(\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$)?'
+  new_record_days: int(0,365)
+  goal_year_km: float(0,100000)
+  goal_month_km: float(0,10000)
+  goal_week_km: float(0,3000)
+  goal_week_runs: int(0,21)
+  update_every_hours: int(0,168)
+  max_detail: int(12,17)
+  include_walks: bool
+  include_rides: bool
+  stadia_api_key: password?
