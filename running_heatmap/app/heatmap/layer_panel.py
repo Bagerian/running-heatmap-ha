@@ -2,16 +2,14 @@
 
 The default control renders all layers as a flat radio list. With 10+ tile
 layers grouped into ~5 categories, a flat list gets hard to scan. This
-panel groups them under section headers using the same dark styling as
-the legend + stats panel.
-
-Single radio across the whole panel = mutually-exclusive layer selection
-(same semantics as Leaflet "base layers").
+panel puts them in dropdowns, on a card in the style of the Settings page. The
+legend and the filter use the same card (`.map-card`).
 """
 
 from __future__ import annotations
 
 import json
+from itertools import groupby
 
 from heatmap.basemaps import available_basemaps
 
@@ -38,54 +36,48 @@ ROUTE_TYPES = [
 
 _PANEL_CSS = """
 <style>
-  #layer-panel {
-    position: fixed; top: 10px; right: 10px; z-index: 9999;
-    background: rgba(15,15,15,0.88);
-    padding: 11px 14px 13px; border-radius: 9px;
-    color: #ddd; font-family: sans-serif; font-size: 12px;
-    line-height: 1.4; min-width: 180px;
-    border: 1px solid rgba(255,255,255,0.10);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+  /* The cards on the map, in the style of the Settings page. */
+  .map-card {
+    position: fixed; z-index: 9999; box-sizing: border-box; width: 270px;
+    background: #1b1b1b; color: #eee; padding: 14px 16px;
+    border: 1px solid #2a2a2a; border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+    font: 13px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  #layer-panel .group-title {
-    font-weight: 700; font-size: 10px; letter-spacing: 0.08em;
-    color: #888; text-transform: uppercase;
-    margin: 8px 0 3px;
+  .map-card *, .map-card *::before { box-sizing: border-box; }
+  .map-card h2 { margin: 0 0 8px; font: inherit; font-size: 15px; font-weight: 700; color: #eee; }
+  .map-card label { margin: 0; font-weight: 600; color: #eee; cursor: pointer; }
+  .map-card .field {
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 0; border-top: 1px solid #2a2a2a;
   }
-  #layer-panel .group-title:first-child { margin-top: 0; }
-  #layer-panel .divider {
-    border-top: 1px solid rgba(255,255,255,0.08);
-    margin: 8px 0 4px;
+  .map-card .field > :first-child { flex: 1; min-width: 0; }
+  .map-card .field:last-child { padding-bottom: 0; }
+  .map-card .help { color: #9a9a9a; font-size: 12px; }
+  .map-card select {
+    width: 150px; height: auto; margin: 0; padding: 5px 8px; font: inherit; color: #eee;
+    background: #262626; border: 1px solid #3a3a3a; border-radius: 6px;
+    color-scheme: dark; cursor: pointer;
   }
-  #layer-panel label {
-    display: flex; align-items: center; gap: 6px;
-    color: #eee; font-weight: 600; margin: 2px 0;
-    cursor: pointer;
-  }
-  #layer-panel input[type=radio],
-  #layer-panel input[type=checkbox] { accent-color: #eee; cursor: pointer; }
+  .map-card input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: #ffb14b; cursor: pointer; }
+  .map-card :focus-visible { outline: 2px solid #ffb14b; outline-offset: 1px; }
+  #layer-panel { top: 10px; right: 10px; max-height: calc(100% - 20px); overflow-y: auto; }
   #layer-panel .mode-toggle {
     display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
-    padding: 3px; border-radius: 7px;
-    background: rgba(255,255,255,0.07);
+    padding: 3px; border-radius: 8px; background: #262626; border: 1px solid #3a3a3a;
   }
-  #layer-panel .mode-toggle label { margin: 0; }
+  #layer-panel .mode-toggle label { position: relative; }
   #layer-panel .mode-toggle input { position: absolute; opacity: 0; pointer-events: none; }
-  #layer-panel .mode-toggle span {
-    display: block; width: 100%; padding: 4px 7px; border-radius: 5px;
-    text-align: center; color: #aaa; box-sizing: border-box;
+  #layer-panel .mode-toggle span { display: block; padding: 4px 8px; border-radius: 6px; text-align: center; color: #9a9a9a; }
+  #layer-panel .mode-toggle input:checked + span { background: #ffb14b; color: #111; }
+  #layer-panel .mode-toggle input:focus-visible + span { outline: 2px solid #ffb14b; outline-offset: 2px; }
+  #layer-panel .route-type { display: flex; align-items: center; gap: 9px; }
+  #layer-panel .route-swatch { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 10px; }
+  #view-updated-at { margin: 7px 0 9px; }
+  #route-status { padding: 9px 0 0; border-top: 1px solid #2a2a2a; }
+  @media (max-width: 700px) {
+    #layer-panel, #stats-panel { left: 10px; right: 10px; width: auto; }
   }
-  #layer-panel .mode-toggle input:checked + span {
-    background: rgba(255,255,255,0.15); color: #fff;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.35);
-  }
-  #layer-panel .route-swatch {
-    width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px;
-    box-shadow: 0 0 5px currentColor;
-  }
-  #layer-panel .routes-only { display: none; }
-  #view-updated-at { color: #888; font-size: 10px; margin-top: 5px; }
-  #route-status { color: #888; font-size: 10px; margin-top: 5px; }
   .route-tooltip.leaflet-tooltip {
     background: rgba(15,15,15,0.94); color: #eee;
     border: 1px solid rgba(255,255,255,0.14); border-radius: 7px;
@@ -104,59 +96,50 @@ _PANEL_CSS = """
 """
 
 
+def _select(name: str, label: str, options: str, css_class: str = "") -> str:
+    """One row with a dropdown."""
+    return (
+        f'<div class="field {css_class}"><label for="panel-{name}">{label}</label>'
+        f'<select id="panel-{name}" name="{name}">{options}</select></div>'
+    )
+
+
+def _option(value: str, label: str, selected: bool) -> str:  # noqa: FBT001
+    return f'<option value="{value}"{" selected" if selected else ""}>{label}</option>'
+
+
 def _panel_html(profiles: list[str], default_profile: str) -> str:
     rows = [
-        '<div class="group-title">View</div>',
+        "<h2>View</h2>",
         '<div class="mode-toggle">',
         '<label><input type="radio" name="map-mode" value="routes" checked><span>Routes</span></label>',
         '<label><input type="radio" name="map-mode" value="heatmap"><span>Heatmap</span></label>',
         "</div>",
-        '<div id="view-updated-at">Updated —</div>',
-        '<div class="divider"></div>',
+        '<div id="view-updated-at" class="help">Updated —</div>',
     ]
 
-    # Activity profile (hidden if only one profile, no point cluttering the UI)
+    # Hidden if there is only one profile, no point cluttering the UI
     if len(profiles) > 1:
-        rows.append('<div class="heatmap-only">')
-        rows.append('<div class="group-title">Activity</div>')
-        for p in profiles:
-            checked = "checked" if p == default_profile else ""
-            label = p.replace("_", " ").title()
-            rows.append(f'<label><input type="radio" name="profile" value="{p}" {checked}><span>{label}</span></label>')
-        rows.append("</div>")
-        rows.append('<div class="divider heatmap-only"></div>')
+        options = "".join(_option(p, p.replace("_", " ").capitalize(), p == default_profile) for p in profiles)
+        rows.append(_select("profile", "Activities", options, "heatmap-only"))
 
-    rows.append('<div class="routes-only">')
-    rows.append('<div class="group-title">Activity types</div>')
+    options = ""
+    for group, layers in groupby(LAYERS, key=lambda layer: layer[0]):
+        inner = "".join(_option(subdir, display, visible) for _, display, subdir, _, visible in layers)
+        options += f'<optgroup label="{group}">{inner}</optgroup>'
+    rows.append(_select("heatmap-layer", "Show", options, "heatmap-only"))
+
+    options = "".join(_option(b.key, b.label, i == 0) for i, b in enumerate(available_basemaps()))
+    rows.append(_select("basemap", "Background", options))
+
     for activity_type, label, colour in ROUTE_TYPES:
         rows.append(
-            f'<label><input type="checkbox" name="route-type" value="{activity_type}" checked>'
-            f'<span class="route-swatch" style="background:{colour};color:{colour}"></span><span>{label}</span></label>'
+            f'<label class="field routes-only"><span class="route-type">'
+            f'<span class="route-swatch" style="background:{colour}"></span>{label}</span>'
+            f'<input type="checkbox" name="route-type" value="{activity_type}" checked></label>'
         )
-    rows.append('<div id="route-status">Select Routes to load activities</div>')
-    rows.append("</div>")
-    rows.append('<div class="divider routes-only"></div>')
-
-    rows.append('<div class="group-title">Basemap</div>')
-    for i, b in enumerate(available_basemaps()):
-        checked = "checked" if i == 0 else ""
-        rows.append(
-            f'<label><input type="radio" name="basemap" value="{b.key}" {checked}><span>{b.label}</span></label>'
-        )
-    rows.append('<div class="divider"></div>')
-
-    rows.append('<div class="heatmap-only">')
-    last_group = None
-    for group, display, subdir, _legend_id, visible in LAYERS:
-        if group != last_group:
-            rows.append(f'<div class="group-title">{group}</div>')
-            last_group = group
-        checked = "checked" if visible else ""
-        rows.append(
-            f'<label><input type="radio" name="heatmap-layer" value="{subdir}" {checked}><span>{display}</span></label>'
-        )
-    rows.append("</div>")
-    return '<div id="layer-panel">\n' + "\n".join(rows) + "\n</div>"
+    rows.append('<div id="route-status" class="help routes-only">Loading activities…</div>')
+    return '<div id="layer-panel" class="map-card">\n' + "\n".join(rows) + "\n</div>"
 
 
 def _layer_meta_json() -> str:
@@ -255,6 +238,7 @@ _PANEL_JS_TMPL = """
     var highlightGroup = L.layerGroup();
     var routeRecords = [];
     var routesPromise = null;
+    var presentTypes = null;
     var routeFiltersInitialized = false;
     var routesUpdatedAt = null;
     var selectedRoute = null;
@@ -264,11 +248,11 @@ _PANEL_JS_TMPL = """
 
     var modeInput = document.querySelector('input[name="map-mode"]:checked');
     var activeMode = modeInput ? modeInput.value : "routes";
-    var profileInput = document.querySelector('input[name="profile"]:checked');
+    var profileInput = document.querySelector('select[name="profile"]');
     var activeProfile = profileInput ? profileInput.value
                                      : Object.keys(layersByProfile)[0];
 
-    var layerInput = document.querySelector('input[name="heatmap-layer"]:checked');
+    var layerInput = document.querySelector('select[name="heatmap-layer"]');
     var activeLayer = layerInput ? layerInput.value : "count_log";
 
     function updateLastUpdated() {
@@ -442,12 +426,9 @@ _PANEL_JS_TMPL = """
             routeRecords.push(record);
             loaded += 1;
           });
-          // Only list the types there are activities of.
-          var present = {};
-          routeRecords.forEach(function(record) { present[record.activity.type] = true; });
-          document.querySelectorAll('input[name="route-type"]').forEach(function(input) {
-            input.closest("label").style.display = present[input.value] ? "" : "none";
-          });
+          presentTypes = {};
+          routeRecords.forEach(function(record) { presentTypes[record.activity.type] = true; });
+          setModeUI();
           setRouteStatus(loaded + " activities loaded");
           return routeRecords;
         })
@@ -543,7 +524,11 @@ _PANEL_JS_TMPL = """
         el.style.display = activeMode === "heatmap" ? "" : "none";
       });
       document.querySelectorAll(".routes-only").forEach(function(el) {
-        el.style.display = activeMode === "routes" ? "block" : "none";
+        el.style.display = activeMode === "routes" ? "" : "none";
+      });
+      // Only list the types there are activities of.
+      document.querySelectorAll('input[name="route-type"]').forEach(function(input) {
+        if (presentTypes && !presentTypes[input.value]) input.closest("label").style.display = "none";
       });
       var legend = document.getElementById("heatmap-legend");
       if (legend) legend.style.display = activeMode === "heatmap" ? "" : "none";
@@ -586,13 +571,13 @@ _PANEL_JS_TMPL = """
       });
     });
 
-    document.querySelectorAll('input[name="heatmap-layer"]').forEach(function(input) {
+    document.querySelectorAll('select[name="heatmap-layer"]').forEach(function(input) {
       input.addEventListener('change', function() {
         activeLayer = input.value;
         applyActive();
       });
     });
-    document.querySelectorAll('input[name="profile"]').forEach(function(input) {
+    document.querySelectorAll('select[name="profile"]').forEach(function(input) {
       input.addEventListener('change', function() {
         activeProfile = input.value;
         applyActive();
@@ -628,7 +613,7 @@ _PANEL_JS_TMPL = """
     });
     setInterval(updateLastUpdated, 60000);
 
-    // Basemap radios — show one, hide the other. Layers must sit below the
+    // Basemap dropdown — show one, hide the others. Layers must sit below the
     // heatmap tiles; setZIndex keeps the chosen basemap behind.
     function setBasemap(name) {
       Object.keys(basemaps).forEach(function(k) {
@@ -639,9 +624,9 @@ _PANEL_JS_TMPL = """
         if (basemaps[name].setZIndex) basemaps[name].setZIndex(0);
       }
     }
-    var bInit = document.querySelector('input[name="basemap"]:checked');
+    var bInit = document.querySelector('select[name="basemap"]');
     if (bInit) setBasemap(bInit.value);
-    document.querySelectorAll('input[name="basemap"]').forEach(function(input) {
+    document.querySelectorAll('select[name="basemap"]').forEach(function(input) {
       input.addEventListener('change', function() { setBasemap(input.value); });
     });
   }

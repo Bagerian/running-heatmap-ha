@@ -1,7 +1,7 @@
 """Basemap definitions.
 
 Single source of truth shared by `render.py` (TileLayer creation) and
-`layer_panel.py` (panel radios + JS indexer).
+`layer_panel.py` (panel dropdown + JS indexer).
 
 Each entry:
   key       — short id, used as the radio value and the JS lookup key

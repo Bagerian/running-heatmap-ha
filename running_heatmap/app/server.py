@@ -311,6 +311,11 @@ class Handler(HeatmapHandler):
             log.info("Settings changed (%s), restarting", ", ".join(sorted(body)))
             # A moment later, so the answer reaches the browser first.
             threading.Timer(1, ha_settings.restart).start()
+        elif path == "/api/settings-key":
+            try:
+                self._send_json({"ok": True, "key": ha_settings.key(str(body.get("name") or ""))})
+            except ha_settings.SettingsError as err:
+                self._send_json({"ok": False, "error": str(err)})
         elif path == "/api/upload-cancel":
             strava_upload.cancel(str(body.get("id") or ""))
             self._send_json({"ok": True})

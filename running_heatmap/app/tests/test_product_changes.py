@@ -126,7 +126,7 @@ class ProductChangeTests(unittest.TestCase):
             html.index('name="map-mode" value="routes"'),
             html.index('name="map-mode" value="heatmap"'),
         )
-        self.assertIn('<div id="view-updated-at">Updated —</div>', html)
+        self.assertIn('<div id="view-updated-at" class="help">Updated —</div>', html)
         self.assertIn('"all": "2026-07-11T10:00:00+00:00"', html)
         self.assertIn("routesUpdatedAt = payload.generated_at", html)
         self.assertIn("setInterval(updateLastUpdated, 60000)", html)

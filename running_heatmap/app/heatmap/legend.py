@@ -28,11 +28,11 @@ def _row(row_id: str, title: str, grad_css: str, label_lo: str, label_hi: str, v
     display = "block" if visible else "none"
     return f"""
     <div id="{row_id}" style="display:{display}">
-      <div style="font-weight:600;margin-bottom:3px;color:#eee">{title}</div>
+      <h2>{title}</h2>
       <div style="height:10px;border-radius:3px;background:{grad_css};
                   border:1px solid rgba(255,255,255,0.08)"></div>
       <div style="display:flex;justify-content:space-between;
-                  margin-top:3px;color:#aaa;font-size:11px">
+                  margin-top:5px" class="help">
         <span>{label_lo}</span><span>{label_hi}</span>
       </div>
     </div>"""
@@ -57,29 +57,21 @@ def build_legend_html(  # noqa: PLR0913
     recency_css = _cmap_to_css(CMAP_RECENCY)
 
     return f"""
-<div id="heatmap-legend" style="
-    position:fixed; bottom:28px; right:10px; z-index:9999;
-    background:rgba(15,15,15,0.88);
-    padding:13px 16px 14px; border-radius:9px;
-    color:#ddd; font-family:sans-serif; font-size:12px;
-    min-width:210px; line-height:1.4;
-    border:1px solid rgba(255,255,255,0.10);
-    box-shadow:0 2px 8px rgba(0,0,0,0.6);
-">
-  {_row("legend-frequency", "Top routes (soft linear)", freq_css, "1 visit", f"{count_max_int} visits")}
+<div id="heatmap-legend" class="map-card" style="bottom:28px; right:10px">
+  {_row("legend-frequency", "Top routes", freq_css, "1 visit", f"{count_max_int} visits")}
   {
         _row(
             "legend-frequency-log",
-            "All routes (log)",
+            "All routes",
             freq_css,
             "1 visit",
             f"{count_max_int}+ visits",
             visible=True,
         )
     }
-  {_row("legend-recency", "Recency (most recent visit)", recency_css, date_lo_str, date_hi_str)}
-  {_row("legend-freshness-3mo", "Freshness (visits, last 3 mo; 14d boosted)", freq_css, "1", f"{recent_count_3mo_max_int} (log)")}
-  {_row("legend-freshness", "Freshness (visits, last 12 mo)", freq_css, "1", f"{recent_count_max_int} (log)")}
-  {_row("legend-freshness-36mo", "Freshness (visits, last 36 mo)", freq_css, "1", f"{recent_count_36mo_max_int} (log)")}
+  {_row("legend-recency", "Most recent visit", recency_css, date_lo_str, date_hi_str)}
+  {_row("legend-freshness-3mo", "Visits, last 3 months", freq_css, "1 visit", f"{recent_count_3mo_max_int} visits")}
+  {_row("legend-freshness", "Visits, last 12 months", freq_css, "1 visit", f"{recent_count_max_int} visits")}
+  {_row("legend-freshness-36mo", "Visits, last 36 months", freq_css, "1 visit", f"{recent_count_36mo_max_int} visits")}
 </div>
 """

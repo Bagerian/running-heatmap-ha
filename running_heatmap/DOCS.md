@@ -40,7 +40,7 @@ With the date filled in, the heatmap reminds you three weeks before the key expi
 | Include walks / rides | Adds those activity types. |
 | Stadia Maps API key | Adds two extra background maps, and the dark map on the Year and Time-lapse pages. |
 
-Change them in the heatmap under **Settings**: **Save and restart** applies them by itself. Saved keys are not shown there, only that one is set. The same settings are on the app's **Configuration** tab in Home Assistant; restart the app after changing them there.
+Change them in the heatmap under **Settings**: **Save and restart** applies them by itself. Saved keys are hidden until you press **Show**. The same settings are on the app's **Configuration** tab in Home Assistant; restart the app after changing them there.
 
 ## Records
 
@@ -72,7 +72,7 @@ The **Time-lapse** tab replays your routes in the order you did them. New routes
 
 ## Hiding or deleting an activity
 
-Open the heatmap and select **Activities**.
+Open the heatmap and select **Activities**. Select an activity's name to see its details, or **Open in Garmin** / **Open in Strava** to go to the website.
 
 - **exclude** hides an activity from the map. Press **include** to show it again.
 - **delete** removes it for good: from the map, the records and the app's storage. It is not imported again, from Strava or Garmin.

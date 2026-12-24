@@ -178,13 +178,13 @@ function render() {
       <td>${fmtDate(r.date)}</td>
       <td><span class="src src-${r.source}">${r.source}</span></td>
       <td>${r.id}</td>
-      <td class="name" title="${esc(r.name)}">${esc(r.name)}</td>
+      <td class="name" title="${esc(r.name)}"><a class="details" href="activity.html?id=${r.source}-${r.id}">${esc(r.name || r.type)}</a></td>
       <td>${esc(r.type)}</td>
       <td class="num">${kmStr}</td>
       <td class="num">${fmtTime(r.moving_time_s)}</td>
       <td class="num">${elevStr}</td>
       <td class="c">${r.reason ? esc(r.reason) : "Yes"}</td>
-      <td><a href="${url}" target="_blank" rel="noopener">open ↗</a></td>
+      <td><a href="${url}" target="_blank" rel="noopener">Open in ${r.source === "strava" ? "Strava" : "Garmin"} ↗</a></td>
       <td class="actions">
         <button data-act="exclude">${r.excluded ? "include" : "exclude"}</button>
         ${reimport}
@@ -225,6 +225,14 @@ function toast(text) {
 }
 
 document.addEventListener("click", async (e) => {
+  // The name opens the details over this page; Ctrl or the middle button still opens a new tab.
+  const details = e.target.closest("a.details");
+  if (details && window.parent !== window && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    e.preventDefault();
+    const { source, id } = details.closest("tr").dataset;
+    window.parent.postMessage({ type: "open-activity", id: `${source}-${id}` }, location.origin);
+    return;
+  }
   const btn = e.target.closest("button");
   if (!btn) return;
   const tr = btn.closest("tr");

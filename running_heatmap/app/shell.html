@@ -138,7 +138,7 @@ $("map").addEventListener("load", () => {
     .hide-panels #layer-panel, .hide-panels #stats-panel { visibility: hidden !important; }
     @media (max-width: 700px) {
       #heatmap-legend { display: none !important; }
-      #layer-panel { max-height: 45vh; overflow-y: auto; }
+      #layer-panel { max-height: 48vh; }
     }`;
   doc.head.append(style);
   drawPanels();

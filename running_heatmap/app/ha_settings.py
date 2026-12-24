@@ -2,7 +2,8 @@
 
 They stay in Home Assistant, which also shows them on the Configuration tab.
 An app may do this for itself through the Supervisor without extra rights.
-Keys are never sent to the browser; it only learns whether one is set.
+The page only learns whether a key is set. The key itself is sent when the user
+presses Show.
 """
 
 from __future__ import annotations
@@ -49,6 +50,13 @@ def read() -> dict:
     """Current settings. A key is only True (set) or False."""
     options = _stored()
     return {k: bool(v) if k in SECRET else v for k, v in options.items() if k in NAMES}
+
+
+def key(name: str) -> str:
+    """One saved key, to show it."""
+    if name not in SECRET:
+        raise SettingsError("That isn't a key.")
+    return str(_stored().get(name) or "")
 
 
 def save(changes: dict) -> None:

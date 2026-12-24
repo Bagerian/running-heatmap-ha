@@ -58,7 +58,7 @@ const GROUPS = [
     ["goal_week_runs", "Runs each week", "number", { min: 0, max: 21, step: 1, unit: "" }, "Shown at the top of the Records page. 0 means no goal."],
   ]],
   ["Records", [
-    ["records_from", "Count runs from", "date", {}, "For personal records and speed stats, as older recordings can be less accurate. Leave empty to use all runs."],
+    ["records_from", "Count runs from", "date", {}, "For personal records and speed stats, in case older recordings are less accurate. Leave empty to use all runs."],
     ["new_record_days", "Mark new records for", "number", { min: 0, max: 365, step: 1, unit: "days" }, "Counted from the day of the activity. 0 turns the marking off."],
   ]],
   ["Map", [
@@ -80,19 +80,36 @@ function field([name, label, kind, opts = {}, help]) {
   const f = { changed: () => f.value() !== value };
   if (kind === "key") {
     const isSet = !!saved[name];
-    let remove = false;
-    input = el("input", { id, type: "password", autocomplete: "off", placeholder: isSet ? "Saved (hidden)" : "Paste your key" });
-    f.value = () => remove ? "" : input.value.trim() || null;
-    f.changed = () => remove || !!input.value.trim();
+    let remove = false, stored = null;  // stored: the saved key, once shown
+    input = el("input", { id, type: "password", autocomplete: "new-password", spellcheck: "false", placeholder: isSet ? "Saved (hidden)" : "Paste your key" });
+    const typed = () => { const t = input.value.trim(); return t && t !== stored ? t : null; };
+    f.value = () => remove ? "" : typed();
+    f.changed = () => remove || typed() !== null;
+    const eye = el("button", { type: "button", class: "plain" }, "Show");
+    const hide = () => { input.type = "password"; eye.textContent = "Show"; if (!typed()) input.value = ""; };
+    eye.onclick = async () => {
+      if (input.type === "text") { hide(); return; }
+      if (!input.value && isSet) {
+        eye.disabled = true;
+        try {
+          const r = await (await fetch("api/settings-key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) })).json();
+          if (!r.ok) { say(r.error, "bad"); return; }
+          stored = r.key; input.value = r.key;
+        } catch { say("The key could not be loaded. Try again.", "bad"); return; }
+        finally { eye.disabled = false; }
+      }
+      input.type = "text"; eye.textContent = "Hide";
+    };
+    extra.push(eye);
     if (isSet) {
       const b = el("button", { type: "button", class: "plain" }, "Remove");
-      b.onclick = () => { remove = !remove; input.value = ""; input.disabled = remove; b.textContent = remove ? "Keep" : "Remove"; input.placeholder = remove ? "Will be removed" : "Saved (hidden)"; check(); };
+      b.onclick = () => { remove = !remove; input.value = ""; hide(); input.disabled = eye.disabled = remove; b.textContent = remove ? "Keep" : "Remove"; input.placeholder = remove ? "Will be removed" : "Saved (hidden)"; check(); };
       extra.push(b);
     }
     // A new key was most likely made today.
     if (name === "garmin_api_key") input.addEventListener("input", () => {
       const created = fields.garmin_key_created;
-      if (input.value.trim() && !created.changed()) { const d = new Date(); created.input.value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10); check(); }
+      if (f.changed() && !created.changed()) { const d = new Date(); created.input.value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10); check(); }
     });
   } else if (kind === "select") {
     input = el("select", { id }, ...opts.options.map(o => el("option", {}, o)));

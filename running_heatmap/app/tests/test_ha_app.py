@@ -583,6 +583,9 @@ class SettingsTests(unittest.TestCase):
         with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "t"}), patch.object(httpx, "request", request):
             shown = ha_settings.read()
             self.assertEqual(shown, {"garmin_api_key": True, "stadia_api_key": True, "max_detail": 15})
+            self.assertEqual(ha_settings.key("garmin_api_key"), "secret-1")
+            with self.assertRaises(ha_settings.SettingsError):
+                ha_settings.key("other")
             ha_settings.save({"max_detail": 14})
             self.assertEqual(sent, [stored | {"max_detail": 14}])
             for wrong in ({}, {"boot": "manual"}):

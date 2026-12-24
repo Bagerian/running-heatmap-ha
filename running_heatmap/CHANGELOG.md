@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.19.0
+
+- Map: the options, filter and legend have a new look that matches the Settings tab, with dropdowns instead of long lists.
+- Activities: select an activity's name to see its details. The link now says **Open in Garmin** or **Open in Strava**.
+- Settings: **Show** lets you view a saved API key.
+
 ## 2.18.1
 
 - Settings: **Count runs from** now has a date picker, so you can choose an exact day. It is empty by default, which counts all runs. If your Records page suddenly shows older runs, set your date again under Settings.

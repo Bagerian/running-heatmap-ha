@@ -86,50 +86,39 @@ def load_stats_panel_data(output_dir: Path, profile: str = "all") -> StatsPanelD
 
 _PANEL_CSS = """
 <style>
-  #stats-panel {
-    position: fixed; bottom: 28px; left: 10px; z-index: 9999;
-    background: rgba(15,15,15,0.88);
-    padding: 13px 16px 14px; border-radius: 9px;
-    color: #ddd; font-family: sans-serif; font-size: 12px;
-    min-width: 240px; line-height: 1.4;
-    border: 1px solid rgba(255,255,255,0.10);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.6);
-  }
-  #stats-panel h4 {
-    margin: 0 0 8px; font-size: 12px; color: #eee;
-    text-transform: uppercase; letter-spacing: 0.05em;
-  }
-  #stats-panel .totals {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px;
-    margin-bottom: 10px;
-  }
-  #stats-panel .totals .v { color: #eee; font-weight: 600; }
-  #stats-panel .totals .k { color: #aaa; font-size: 11px; }
-  #stats-panel .slider-block { margin-top: 8px; }
-  #stats-panel .slider-block .row { display: flex; justify-content: space-between; color: #aaa; font-size: 11px; }
-  #stats-panel .slider-block .row span { color: #eee; }
+  #stats-panel { bottom: 28px; left: 10px; }
+  #stats-panel .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-bottom: 10px; }
+  #stats-panel .totals .v { font-size: 15px; font-weight: 700; line-height: 1.3; }
+  #stats-panel .slider-block { padding-top: 9px; border-top: 1px solid #2a2a2a; }
+  #stats-panel .slider-block + .slider-block { margin-top: 7px; }
+  #stats-panel .slider-block .row { display: flex; justify-content: space-between; gap: 10px; margin: 0; }
+  #stats-panel .slider-block .row::before, #stats-panel .slider-block .row::after { content: none; }
+  #stats-panel .slider-block .row > :first-child { font-weight: 600; }
   #stats-panel .dual-range { position: relative; height: 22px; margin: 4px 0 2px; }
   #stats-panel .dual-range input[type=range] {
     position: absolute; left: 0; right: 0; width: 100%;
     pointer-events: none; appearance: none; background: transparent;
-    height: 22px; outline: none;
+    height: 22px; margin: 0; padding: 0;
   }
   #stats-panel .dual-range input[type=range]::-webkit-slider-runnable-track {
-    height: 4px; background: rgba(255,255,255,0.15); border-radius: 2px;
+    height: 4px; background: #3a3a3a; border-radius: 2px;
   }
   #stats-panel .dual-range input[type=range]::-moz-range-track {
-    height: 4px; background: rgba(255,255,255,0.15); border-radius: 2px;
+    height: 4px; background: #3a3a3a; border-radius: 2px;
   }
+  /* Only the first slider draws the line, so it doesn't cross the other one's knob. */
+  #stats-panel .dual-range input + input::-webkit-slider-runnable-track { background: transparent !important; }
+  #stats-panel .dual-range input + input::-moz-range-track { background: transparent !important; }
   #stats-panel .dual-range input[type=range]::-webkit-slider-thumb {
     appearance: none; pointer-events: auto;
     width: 14px; height: 14px; border-radius: 50%;
-    background: #ddd; border: 1px solid rgba(0,0,0,0.4); cursor: pointer;
+    background: #ffb14b; border: 0; cursor: pointer;
     margin-top: -5px;
   }
   #stats-panel .dual-range input[type=range]::-moz-range-thumb {
     pointer-events: auto;
     width: 14px; height: 14px; border-radius: 50%;
-    background: #ddd; border: 1px solid rgba(0,0,0,0.4); cursor: pointer;
+    background: #ffb14b; border: 0; cursor: pointer;
   }
 </style>
 """
@@ -137,28 +126,28 @@ _PANEL_CSS = """
 
 def _panel_html(date_min_days: int, date_max_days: int, dist_max_km: int) -> str:
     return f"""
-<div id="stats-panel">
-  <h4>Filter</h4>
+<div id="stats-panel" class="map-card">
+  <h2>Filter</h2>
   <div class="totals">
-    <div class="k">Activities</div><div class="v" id="stat-count">–</div>
-    <div class="k">Distance</div><div class="v" id="stat-dist">–</div>
-    <div class="k">Time</div><div class="v" id="stat-time">–</div>
-    <div class="k">Elevation</div><div class="v" id="stat-elev">–</div>
+    <div><div class="help">Activities</div><div class="v" id="stat-count">–</div></div>
+    <div><div class="help">Distance</div><div class="v" id="stat-dist">–</div></div>
+    <div><div class="help">Time</div><div class="v" id="stat-time">–</div></div>
+    <div><div class="help">Elevation</div><div class="v" id="stat-elev">–</div></div>
   </div>
 
   <div class="slider-block">
-    <div class="row"><span id="date-lo-label">…</span><span id="date-hi-label">…</span></div>
+    <div class="row"><span>Dates</span><span class="help"><span id="date-lo-label">…</span> – <span id="date-hi-label">…</span></span></div>
     <div class="dual-range">
-      <input type="range" id="date-lo" min="{date_min_days}" max="{date_max_days}" step="1" value="{date_min_days}">
-      <input type="range" id="date-hi" min="{date_min_days}" max="{date_max_days}" step="1" value="{date_max_days}">
+      <input type="range" id="date-lo" aria-label="Dates from" min="{date_min_days}" max="{date_max_days}" step="1" value="{date_min_days}">
+      <input type="range" id="date-hi" aria-label="Dates to" min="{date_min_days}" max="{date_max_days}" step="1" value="{date_max_days}">
     </div>
   </div>
 
   <div class="slider-block">
-    <div class="row"><span id="dist-lo-label">…</span><span id="dist-hi-label">…</span></div>
+    <div class="row"><span>Distance</span><span class="help"><span id="dist-lo-label">…</span> – <span id="dist-hi-label">…</span></span></div>
     <div class="dual-range">
-      <input type="range" id="dist-lo" min="0" max="{dist_max_km}" step="1" value="0">
-      <input type="range" id="dist-hi" min="0" max="{dist_max_km}" step="1" value="{dist_max_km}">
+      <input type="range" id="dist-lo" aria-label="Distance from" min="0" max="{dist_max_km}" step="1" value="0">
+      <input type="range" id="dist-hi" aria-label="Distance to" min="0" max="{dist_max_km}" step="1" value="{dist_max_km}">
     </div>
   </div>
 </div>
