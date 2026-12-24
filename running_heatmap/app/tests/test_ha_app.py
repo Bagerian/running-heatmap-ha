@@ -542,6 +542,24 @@ class OptionsTests(unittest.TestCase):
                 self.assertEqual(RouteStore(data / "routes").state("s-1.gpx.gz"), OK)
 
 
+class GarminKeyTests(unittest.TestCase):
+    def test_key_expiry(self) -> None:
+        def key(created: str, valid: str, today: date, api_key: str = "k") -> dict | None:
+            options = {"garmin_api_key": api_key, "garmin_key_created": created, "garmin_key_valid": valid}
+            return ha_options.garmin_key_expiry(options, today)
+
+        self.assertEqual(
+            key("2026-01-01", "1 year", date(2026, 12, 11)), {"expires": "2027-01-01", "days_left": 21, "warn": True}
+        )
+        self.assertFalse(key("2026-01-01", "1 year", date(2026, 12, 10))["warn"])
+        self.assertFalse(key("2026-01-01", "30 days", date(2026, 1, 23))["warn"])
+        self.assertTrue(key("2026-01-01", "30 days", date(2026, 1, 24))["warn"])
+        self.assertEqual(key("2026-01-01", "30 days", date(2026, 2, 2))["days_left"], -2)
+        self.assertIsNone(key("", "1 year", date(2026, 1, 1)))
+        self.assertIsNone(key("2026-02-31", "1 year", date(2026, 3, 1)))
+        self.assertIsNone(key("2026-01-01", "1 year", date(2026, 3, 1), api_key=""))
+
+
 class ExcludeListTests(unittest.TestCase):
     def test_damaged_exclude_list_can_be_used_again(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

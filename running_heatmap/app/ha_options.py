@@ -11,6 +11,9 @@ import logging
 import os
 import shutil
 import zipfile
+from datetime import date
+from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 
 from tqdm import tqdm
@@ -19,6 +22,7 @@ from heatmap import layer_panel
 from heatmap.config import ActivityType
 from heatmap.config import Config
 from heatmap.config import DATA_ROOT
+from heatmap.config import LOCAL_ZONE
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
 from heatmap.route_store import OK
@@ -55,6 +59,26 @@ def apply_environment(options: dict) -> None:
     stadia = (options.get("stadia_api_key") or "").strip()
     if stadia:
         os.environ["STADIA_API_KEY"] = stadia
+
+
+# How long a Garmin key can last, as offered on the Garmin Connect website.
+KEY_DAYS = {"30 days": 30, "90 days": 90, "180 days": 180, "1 year": 365}
+WARN_DAYS = 21
+
+
+def garmin_key_expiry(options: dict, today: date | None = None) -> dict | None:
+    """When the Garmin key expires. None without a key or a usable date."""
+    if not (options.get("garmin_api_key") or "").strip():
+        return None
+    try:
+        created = date.fromisoformat((options.get("garmin_key_created") or "").strip())
+    except ValueError:
+        return None
+    valid = KEY_DAYS.get(options.get("garmin_key_valid"), 365)
+    expires = created + timedelta(days=valid)
+    left = (expires - (today or datetime.now(LOCAL_ZONE).date())).days
+    # Three weeks ahead, or the last week of a 30-day key.
+    return {"expires": expires.isoformat(), "days_left": left, "warn": left <= min(WARN_DAYS, valid // 4)}
 
 
 def build_config(options: dict) -> Config:

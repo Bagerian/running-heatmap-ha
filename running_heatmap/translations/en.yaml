@@ -2,6 +2,12 @@ configuration:
   garmin_api_key:
     name: Garmin API key
     description: Adds new activities by itself. Create the key at connect.garmin.com under Settings > Personal API Key. Leave empty if you only use a Strava export.
+  garmin_key_created:
+    name: Garmin key created on
+    description: The day you created the key, as year-month-day, for example 2026-12-24. The app then reminds you before the key expires. Leave empty for no reminder.
+  garmin_key_valid:
+    name: Garmin key valid for
+    description: The same choice you made on the Garmin Connect website when you created the key.
   records_from:
     name: Records from
     description: Personal records and speed stats only use runs from this month on, for example 2026-05. Older recordings can be less accurate. Leave empty to use all runs.

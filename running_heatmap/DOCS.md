@@ -16,17 +16,19 @@ The app keeps only the route of each activity, so you can delete the ZIP once th
 1. Sign in at [connect.garmin.com](https://connect.garmin.com/app/settings/personalApiToken) and open **Settings > Personal API Key**.
 2. Select **Create Key**, accept the terms and choose how long it should last. The longest is one year.
 3. Copy the key straight away. Garmin shows it only once.
-4. In Home Assistant, open this app's **Configuration** tab, paste the key, select **Save** and restart the app.
+4. In Home Assistant, open this app's **Configuration** tab, paste the key. Under **Garmin key created on** enter today's date, and under **Garmin key valid for** choose the same length as on the Garmin website. Select **Save** and restart the app.
 
 The app continues where your Strava export ends, so add the export first. Without an export it starts with the last 30 days. Activities found in both places are shown once.
 
-When the key expires, the heatmap shows a message. Create a new key and enter it the same way. Garmin also sends an email about a week before.
+With the date filled in, the heatmap reminds you three weeks before the key expires (one week for a 30-day key), and **Import test** shows the expiry date. Create a new key and enter it the same way, with its new date. Garmin also sends an email about a week before.
 
 ## Settings
 
 | Setting | What it does |
 |---|---|
 | Garmin API key | Turns on the import of new activities. |
+| Garmin key created on | The day you created the key, for example `2026-12-24`. Turns on the reminder before it expires. Empty means no reminder. |
+| Garmin key valid for | How long the key lasts: 30 days, 90 days, 180 days or 1 year, as chosen on the Garmin website. |
 | Records from | Month from which runs count for personal records and speed stats, for example `2026-05`. Empty uses all runs. |
 | New record for (days) | How long a record is marked as new on the Records page, counted from the day of the activity. `0` turns it off. Default 14. |
 | Goal for the year / per month / per week (km), Runs per week | Running goals shown at the top of the Records page. `0` means no goal. |

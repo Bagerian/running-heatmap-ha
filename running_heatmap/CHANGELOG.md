@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.16.0
+
+- Reminder before your Garmin API key expires. Enter the day you created the key and how long it is valid on the Configuration tab. The heatmap shows a message three weeks before (one week for a 30-day key), and Import test shows the expiry date.
+
 ## 2.15.5
 
 - Year in review: the card's warm background glow was missing on the page (only saved pictures had it). Fixed.

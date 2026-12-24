@@ -13,6 +13,9 @@
   button:disabled { opacity: .5; cursor: default; }
   #status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #aaa; text-align: right; }
   #error { padding: 9px 12px; background: #5a2020; }
+  #key-note { display: flex; align-items: center; gap: 12px; padding: 9px 12px; background: #4a3510; color: #ffe2ad; }
+  #key-note span { flex: 1; }
+  #key-note a { color: inherit; }
   main { flex: 1; min-height: 0; position: relative; }
   iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   #empty { max-width: 34rem; margin: 12vh auto 0; padding: 0 20px; line-height: 1.5; }
@@ -37,6 +40,7 @@
   <button id="update">Update now</button>
 </header>
 <div id="error" role="alert" hidden></div>
+<div id="key-note" role="status" hidden><span><b></b> Create a new one on <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Garmin Connect</a>, then enter the key and its date in this app's Configuration tab and restart the app.</span><button id="key-later">Remind me in 3 days</button></div>
 <main>
   <iframe id="map" title="Map" hidden></iframe>
   <iframe id="activities" title="Activities" hidden></iframe>
@@ -77,6 +81,7 @@ function draw() {
     : s.finished_at ? "Checked " + new Date(s.finished_at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "";
 
   drawPanels();
+  drawKeyNote(s.garmin_key);
 
   if (!s.has_map) {
     const [title, text] = !s.configured
@@ -88,6 +93,24 @@ function draw() {
     $("empty").querySelector("p").textContent = text;
   }
 }
+
+// Shown in the weeks before the Garmin key expires, and after. Can be put off for 3 days.
+let keyLater = 0;
+try { keyLater = Number(localStorage.getItem("key-later")) || 0; } catch { /* storage off */ }
+function drawKeyNote(key) {
+  $("key-note").hidden = !key || !key.warn || Date.now() < keyLater;
+  if ($("key-note").hidden) return;
+  const day = new Date(key.expires + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+  const n = key.days_left;
+  $("key-note").querySelector("b").textContent = n < 0 ? `Your Garmin API key expired on ${day}.`
+    : n === 0 ? "Your Garmin API key expires today."
+    : `Your Garmin API key expires in ${n} ${n === 1 ? "day" : "days"} (${day}).`;
+}
+$("key-later").onclick = () => {
+  keyLater = Date.now() + 3 * 86400e3;
+  try { localStorage.setItem("key-later", keyLater); } catch { /* storage off */ }
+  $("key-note").hidden = true;
+};
 
 async function refresh() {
   try {

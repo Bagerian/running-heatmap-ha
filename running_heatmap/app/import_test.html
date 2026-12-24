@@ -186,6 +186,11 @@ async function loadChecks() {
     ["Left out or in Strava", g.left_out],
     g.first ? ["Since", fmtDay(g.first)] : null,
   ] : [["Not imported yet", g.key ? "press Update now" : "add the key in Configuration"]]);
+  if (g.key) {
+    const k = g.key_expiry;
+    const day = k && new Date(k.expires + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    $("garmin-facts").append(el("div", { class: k && k.warn ? "bad" : null }, el("span", {}, "Key expires"), el("span", {}, day || "enter its date in Configuration")));
+  }
 
   leftRows = d.left_out;
   renderLeft();

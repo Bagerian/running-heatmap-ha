@@ -1,5 +1,5 @@
 name: Running Heatmap
-version: "2.15.5"
+version: "2.16.0"
 slug: running_heatmap
 description: Interactive heatmap of your runs, hikes and rides from Garmin Connect and a Strava export
 url: https://github.com/Bagerian/running-heatmap-ha
@@ -20,6 +20,8 @@ backup_exclude:
   - "outputs/*"
 options:
   garmin_api_key: ""
+  garmin_key_created: ""
+  garmin_key_valid: 1 year
   records_from: "2026-05"
   new_record_days: 14
   goal_year_km: 0
@@ -33,6 +35,8 @@ options:
   stadia_api_key: ""
 schema:
   garmin_api_key: password?
+  garmin_key_created: 'match(^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$)?'
+  garmin_key_valid: list(30 days|90 days|180 days|1 year)
   records_from: 'match(^(\d{4}-(0[1-9]|1[0-2]))?$)?'
   new_record_days: int(0,365)
   goal_year_km: float(0,100000)

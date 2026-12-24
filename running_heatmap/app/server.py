@@ -149,6 +149,7 @@ class Updater:
             "finished_at": self.finished_at,
             "configured": bool(os.environ.get("GARMIN_API_KEY")) or _has_strava(),
             "strava_note": ha_options.strava_note(),
+            "garmin_key": ha_options.garmin_key_expiry(options),
             "without_gps": count_without_gps(config),
         }
 
@@ -243,7 +244,7 @@ class Handler(HeatmapHandler):
         elif path == "/api/strava-test":
             self._send_json({
                 "strava": import_check.strava_summary(config),
-                "garmin": import_check.garmin_summary(config),
+                "garmin": import_check.garmin_summary(config) | {"key_expiry": ha_options.garmin_key_expiry(options)},
                 "left_out": import_check.left_out(config),
             })
         elif path in ("/api/activity", "/api/year", "/api/timelapse"):
