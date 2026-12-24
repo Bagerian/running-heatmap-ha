@@ -19,7 +19,7 @@ class ProfileChangeTests(unittest.TestCase):
             df = pd.DataFrame(
                 [
                     {
-                        "activity_id": "icu-i1",
+                        "activity_id": "garmin-1",
                         "date": pd.Timestamp("2026-06-17T07:00:00"),
                         "type": "Run",
                         "distance_m": 1000,
@@ -43,7 +43,7 @@ class ProfileChangeTests(unittest.TestCase):
             df = pd.DataFrame(
                 [
                     {
-                        "activity_id": "icu-i1",
+                        "activity_id": "garmin-1",
                         "date": pd.Timestamp("2026-06-17T07:00:00"),
                         "type": "Run",
                         "distance_m": 1000,

@@ -33,7 +33,7 @@ When the key expires, the heatmap shows a message. Create a new key and enter it
 | Update every (hours) | How often to check for new activities. `0` turns the schedule off. |
 | Map detail | 12 to 17. Higher is sharper when zoomed in, but needs several times more time, memory and disk space per step. The app lowers it by itself when memory is short. |
 | Include walks / rides | Adds those activity types. |
-| Stadia Maps API key | Adds two extra background maps. |
+| Stadia Maps API key | Adds two extra background maps, and the dark map on the Year and Time-lapse pages. |
 
 Restart the app after changing a setting.
 
@@ -63,7 +63,7 @@ The dark map comes from Stadia Maps and needs your Stadia API key in the **stadi
 
 ## Time-lapse
 
-The **Time-lapse** tab replays your routes in the order you did them. New routes glow and older ones fade into the background. Press play, drag the slider to any date and pick a speed. Months without any activities are skipped. With **Follow** on, the view flies to wherever your newest activity is, so trips elsewhere are shown too; the small map in the corner shows all your places. Dragging or scrolling turns Follow off, and **Show all** fits every place in one view. The background list puts the routes on a dark (Stadia) or topographic map. With a map and Follow on, the next place's map loads ahead of time, moving to another place is a soft fade: the old place dims a little, the playback waits until the new map is in (at most 3 seconds), then it fades over into the new place. Without a map the view glides there instead, zooming out on long trips. Every place stays on screen for at least 2 seconds, even a one-day trip. The small map in the corner shows the map background too. **Save video** plays it from the start and saves it as a video file (WebM in most browsers). Video recording works in Chrome, Edge and Firefox on a computer.
+The **Time-lapse** tab replays your routes in the order you did them. New routes glow and older ones fade into the background. Press play, drag the slider to any date and pick a speed. Months without any activities are skipped. With **Follow** on, the view moves to wherever your newest activity is, so trips elsewhere are shown too; the small map in the corner shows all your places. Dragging or scrolling turns Follow off, and **Show all** fits every place in one view. The background list puts the routes on a dark (Stadia) or topographic map. With a map, moving to another place is a soft fade: the old place dims a little, the playback waits until the new map is in (at most 3 seconds), then it fades over into the new place. Without a map the view glides there instead, zooming out on long trips. Every place stays on screen for at least 2 seconds, even a one-day trip. The small map in the corner shows the map background too. **Save video** plays it from the start and saves it as a video file (WebM in most browsers). Press **Stop and save** to end it early. Video recording works in Chrome, Edge and Firefox on a computer.
 
 ## Hiding or deleting an activity
 

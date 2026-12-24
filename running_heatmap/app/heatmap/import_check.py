@@ -19,9 +19,9 @@ import httpx
 
 from heatmap.parsers import read_track
 from heatmap.route_store import NO_GPS
-from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
+from heatmap.route_store import SHORT
 from heatmap.sources import garmin as garmin_source
 from heatmap.sources import strava_export
 from heatmap.sources.strava_csv import read_activities
@@ -153,11 +153,6 @@ def _try_download(client: garmin_source.GarminClient, raw: list[dict], say: Call
         points = read_track(path)
     mark = "✓" if points else "✗"
     say(f"{mark} Test download: {suffix[1:].upper()} file, {len(content) // 1024} kB, {len(points)} GPS points")
-
-
-def strava(config: Config) -> list[str]:
-    """What the app knows about the Strava export, line by line."""
-    return strava_summary(config)["lines"]
 
 
 def strava_summary(config: Config) -> dict:

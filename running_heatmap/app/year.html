@@ -20,13 +20,10 @@
   h3 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .months { display: flex; gap: 6px; align-items: flex-end; height: 130px; }
   .month { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
-  .month .col { width: 100%; border-radius: 3px; background: #5a4a20; min-height: 2px; }
-  .month.top .col { background: var(--gold); }
   .month span { font-size: 10px; color: var(--muted); }
   .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
   .facts .k { font-size: 11px; color: var(--muted); }
   .facts .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .note { font-size: 12px; color: var(--muted); }
   #card { cursor: grab; touch-action: none; user-select: none; }
   #card.dragging { cursor: grabbing; }
   .mapbar { display: flex; align-items: center; gap: 6px; margin-top: 8px; max-width: 480px; font-size: 12px; color: var(--muted); }
@@ -39,7 +36,8 @@
   .side .pair .facts { grid-template-columns: 1fr 1fr; }
   .cal { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
   .cal div { aspect-ratio: 1; border-radius: 2px; background: #262626; }
-  .cal-months { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 6px; }
+  .cal-months { position: relative; height: 15px; font-size: 10px; color: var(--muted); margin-top: 6px; }
+  .cal-months span { position: absolute; }
   .month .cols { flex: 1; width: 100%; display: flex; gap: 2px; align-items: flex-end; }
   .month .cols div { flex: 1; border-radius: 2px; min-height: 2px; }
   .month .before { background: #444; }
@@ -93,6 +91,7 @@ async function load(year) {
   const res = await fetch(`api/year${year ? `?y=${year}` : ""}`);
   data = await res.json();
   stadiaKey = data.stadia_key || "";
+  checkKey();
   if (data.error || !data.year) {
     $("main").replaceChildren(el("p", { class: "empty" }, data.error ? `Could not make the review: ${data.error}` : "No activities yet."));
     $("save").hidden = true;
@@ -108,7 +107,7 @@ function card(d) {
   const W = 540, H = 760;
   const s = svg("svg", { id: "card", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `My year of running ${d.year}: ${nf(d.km)} km` });
   const defs = svg("defs");
-  const glow = svg("radialGradient", { id: "bg", cx: "0.5", cy: "0.38", r: "0.7" });
+  const glow = svg("radialGradient", { id: "glow", cx: "0.5", cy: "0.38", r: "0.7" });
   glow.append(svg("stop", { offset: "0", "stop-color": "#24170f" }), svg("stop", { offset: "1", "stop-color": "#0c0c0c" }));
   const fade = svg("linearGradient", { id: "fade", x1: "0", y1: "0", x2: "0", y2: "1" });
   fade.append(svg("stop", { offset: "0", "stop-color": "#0c0c0c", "stop-opacity": 0 }), svg("stop", { offset: "0.3", "stop-color": "#0c0c0c", "stop-opacity": 0.93 }), svg("stop", { offset: "1", "stop-color": "#0c0c0c", "stop-opacity": 0.93 }));
@@ -123,7 +122,7 @@ function card(d) {
 
   // Your routes fill the card, centred on where most of them are.
   const g = svg("g", { "clip-path": "url(#box)" });
-  g.append(svg("rect", { width: W, height: H, fill: "url(#bg)" }));
+  g.append(svg("rect", { width: W, height: H, fill: "url(#glow)" }));
   const bg = BASEMAPS[$("bg").value];
   const view = cardView(d);
   const layer = svg("g");
@@ -134,8 +133,7 @@ function card(d) {
     if (bg) {
       const tiles = svg("g");
       layer.append(tiles);
-      tilesReady = addTiles(tiles, bg, view, W, H, 0, 0);
-      if (bg.dim) g.append(svg("rect", { width: W, height: H, fill: "#000", "fill-opacity": bg.dim }));
+      tilesReady = addTiles(tiles, bg, view, W, H);
     }
     for (const r of d.routes) {
       const pts = r.points.map(([lat, lon]) => { const [x, y] = merc(lat, lon); return `${((x - view.x) * scale).toFixed(1)},${((y - view.y) * scale).toFixed(1)}`; }).join(" ");
@@ -185,7 +183,7 @@ function cardView(d) {
   if (!fit) return null;
   const a = adjust[d.year] || { zoom: 1, cx: fit.x + fit.w / 2, cy: fit.y + fit.h / 2 };
   const scale = Math.min(CARD_AREA.w / fit.w, CARD_AREA.h / fit.h) * a.zoom;
-  return { x: a.cx - (CARD_AREA.x + CARD_AREA.w / 2) / scale, y: a.cy - (CARD_AREA.y + CARD_AREA.h / 2) / scale, scale, fit, a };
+  return { x: a.cx - (CARD_AREA.x + CARD_AREA.w / 2) / scale, y: a.cy - (CARD_AREA.y + CARD_AREA.h / 2) / scale, scale, a };
 }
 
 // The card with its map controls. Drag to move, scroll or use the buttons to zoom.
@@ -260,6 +258,14 @@ const BASEMAPS = {
 };
 let tilesReady = Promise.resolve(), stadiaKey = "";
 
+// The dark map only loads with a Stadia key, so without one it can't be picked.
+function checkKey() {
+  const option = $("bg").querySelector('[value="dark"]');
+  option.disabled = !stadiaKey;
+  option.textContent = "Stadia Alidade Smooth Dark" + (stadiaKey ? "" : " (needs an API key)");
+  if (!stadiaKey && $("bg").value === "dark") $("bg").value = "none";
+}
+
 // Tiles as data URIs, kept while the page is open so moving the map doesn't load them again.
 const tileUris = new Map();
 function tileData(url) {
@@ -273,8 +279,8 @@ function tileData(url) {
   return tileUris.get(url);
 }
 
-// Fill a group with the tiles under a view {x, y, scale} of w × h pixels placed at (left, top).
-function addTiles(group, bg, view, w, h, left, top) {
+// Fill a group with the tiles under a view {x, y, scale} of w × h pixels.
+function addTiles(group, bg, view, w, h) {
   const z = Math.max(0, Math.min(bg.max, Math.round(Math.log2(view.scale * 2 / 256))));  // twice as sharp, for the PNG
   const n = 2 ** z, size = view.scale / n;
   const x0 = Math.floor(view.x * n), y0 = Math.floor(view.y * n);
@@ -282,7 +288,7 @@ function addTiles(group, bg, view, w, h, left, top) {
   const jobs = [];
   for (let tx = x0; tx <= x1; tx++) for (let ty = y0; ty <= y1; ty++) {
     if (ty < 0 || ty >= n) continue;
-    const image = svg("image", { x: (left + (tx / n - view.x) * view.scale).toFixed(2), y: (top + (ty / n - view.y) * view.scale).toFixed(2),
+    const image = svg("image", { x: ((tx / n - view.x) * view.scale).toFixed(2), y: ((ty / n - view.y) * view.scale).toFixed(2),
       width: (size + 0.6).toFixed(2), height: (size + 0.6).toFixed(2), preserveAspectRatio: "none" });
     group.append(image);
     jobs.push(tileData(bg.url(z, ((tx % n) + n) % n, ty)).then(uri => { if (uri) image.setAttribute("href", uri); }));
@@ -328,7 +334,7 @@ function side(d) {
 function calendar(d) {
   const start = new Date(d.year, 0, 1), end = new Date(d.year, 11, 31);
   const cells = [], top = Math.max(1, ...Object.values(d.days));
-  for (let i = 0; i < (start.getDay() + 6) % 7; i++) cells.push(el("span", { style: "visibility: hidden" }));
+  for (let i = 0; i < (start.getDay() + 6) % 7; i++) cells.push(el("div", { style: "visibility: hidden" }));
   for (let day = new Date(start); day <= end; day.setDate(day.getDate() + 1)) {
     const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
     const km = d.days[key] || 0;
@@ -336,9 +342,13 @@ function calendar(d) {
     if (km) c.style.background = `rgba(240, 199, 94, ${(0.3 + 0.7 * Math.min(1, km / top)).toFixed(2)})`;
     cells.push(c);
   }
-  // Spacers are spans; the grid sizes them like days.
-  const grid = el("div", { class: "cal" }, ...cells.map(c => c.tagName === "SPAN" ? Object.assign(el("div"), { style: "visibility: hidden" }) : c));
-  return el("div", {}, grid, el("div", { class: "cal-months" }, ...Array.from({ length: 12 }, (_, m) => el("span", {}, MONTH(m).slice(0, 3)))));
+  // Each month's name sits under the week it starts in.
+  const weeks = Math.ceil(cells.length / 7), offset = (start.getDay() + 6) % 7;
+  const names = Array.from({ length: 12 }, (_, m) => {
+    const day = Math.round((new Date(d.year, m, 1) - start) / 86400e3);
+    return el("span", { style: `left: ${(Math.floor((offset + day) / 7) / weeks * 100).toFixed(1)}%` }, MONTH(m).slice(0, 3));
+  });
+  return el("div", {}, el("div", { class: "cal" }, ...cells), el("div", { class: "cal-months" }, ...names));
 }
 
 // This year's months in gold, last year's in grey beside them.
@@ -380,7 +390,6 @@ function clock(hours) {
   c.append(svg("text", { y: 16, "text-anchor": "middle", fill: "#8a8a8a", "font-size": 9 }, "most often"));
   return c;
 }
-
 
 // The card as a PNG, twice the size so it stays sharp on phones.
 $("save").onclick = async () => {

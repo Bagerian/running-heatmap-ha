@@ -1,14 +1,12 @@
 """Numbers worked out once per activity, while its file is read.
 
 Only these numbers are kept, so records need no original files later:
-fastest time over each distance, the two halves, heart rate and temperature,
+fastest time over each distance, heart rate and temperature,
 plus what the activity detail panel shows: the time of every kilometre and
 small elevation and heart-rate profiles.
 """
 
 from __future__ import annotations
-
-import math
 
 import numpy as np
 
@@ -68,8 +66,6 @@ def compute(points: list[list]) -> dict:
         out["best"][name] = round(float((finish - t[starts]).min()), 1)
 
     if total >= 1000:  # noqa: PLR2004
-        half = float(np.interp(total / 2, cum, t) - t[0])
-        out["half"] = [round(half), round(float(t[-1] - t[0]) - half)]
         marks = np.interp(np.arange(1000, total + 1e-6, 1000), cum, t)
         out["splits"] = [round(float(s)) for s in np.diff(np.concatenate(([t[0]], marks)))]
         rest = total - 1000 * len(marks)
@@ -117,8 +113,3 @@ def _distances(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
     la, lo = np.radians(lat), np.radians(lon)
     a = np.sin(np.diff(la) / 2) ** 2 + np.cos(la[:-1]) * np.cos(la[1:]) * np.sin(np.diff(lo) / 2) ** 2
     return 2 * _R * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
-
-
-def pace(seconds: float, metres: float) -> float:
-    """Seconds per km."""
-    return seconds / metres * 1000 if metres else math.inf

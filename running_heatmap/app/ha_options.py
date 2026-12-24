@@ -21,9 +21,9 @@ from heatmap.config import Config
 from heatmap.config import DATA_ROOT
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
-from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
+from heatmap.route_store import SHORT
 from heatmap.sources.strava_csv import read_activities
 from heatmap.sources.strava_export import route_name
 

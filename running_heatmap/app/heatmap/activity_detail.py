@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from heatmap import records
 from heatmap.admin import list_activities
-from heatmap.route_store import RouteStore
 from heatmap.route_store import read_route
+from heatmap.route_store import RouteStore
 
 if TYPE_CHECKING:
     from heatmap.config import Config

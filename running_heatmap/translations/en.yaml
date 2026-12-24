@@ -34,4 +34,4 @@ configuration:
     description: Show outdoor cycling as well. Adds time to each update.
   stadia_api_key:
     name: Stadia Maps API key (optional)
-    description: Only needed for two extra background maps.
+    description: Adds two extra background maps, and the dark map on the Year and Time-lapse pages. Free at stadiamaps.com.

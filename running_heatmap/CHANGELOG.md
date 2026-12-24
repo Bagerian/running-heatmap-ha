@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.15.5
+
+- Year in review: the card's warm background glow was missing on the page (only saved pictures had it). Fixed.
+- Year in review: the month names under the calendar now sit where each month starts.
+- Time-lapse: two places visited on the same day are both shown. Before, the first one was skipped.
+- Time-lapse: dragging the slider while the view was moving to another place could leave the wrong place on screen. Fixed.
+- Time-lapse: while a video is recorded, the button now says **Stop and save**, so you can end it early. Pausing no longer leaves the button stuck.
+- The dark map can only be picked when a Stadia API key is set, instead of showing an empty map.
+- The list of excluded activities is saved more safely, so a power cut can't damage it.
+- Removed code the app no longer uses. The map is redrawn once after this update.
+
 ## 2.15.4
 
 - Year in review: the topographic map on the card shows its real colours (no grey layer over it).

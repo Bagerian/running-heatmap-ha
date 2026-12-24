@@ -380,10 +380,9 @@ def load(
         name = route_name(e["id"])
         if e.get("skip") or e["id"] in skip or store.state(name) != OK or in_strava(e, strava_starts):
             continue
-        lat, lon, extent = store.start(name)
+        lat, lon, _ = store.start(name)
         rows.append(
             {
-                "strava_id": None,
                 "activity_id": f"garmin-{e['id']}",
                 "date": pd.Timestamp(e["start_local"]).tz_localize(None),
                 "type": e["type"],
@@ -394,7 +393,6 @@ def load(
                 "file_path": store.path(name),
                 "start_lat": lat,
                 "start_lon": lon,
-                "gps_spread_m": extent,
             }
         )
     log.info("Garmin: %d activities", len(rows))

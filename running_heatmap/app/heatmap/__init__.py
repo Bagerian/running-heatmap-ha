@@ -9,13 +9,11 @@ import warnings
 from hashlib import sha256
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from heatmap.activities import filter_for_profile
 from heatmap.activities import load_all
 from heatmap.config import Config
-from heatmap.constants import EARTH_RADIUS_KM
 from heatmap.render import build_and_save
 from heatmap.route_store import RouteStore
 from heatmap.routes import save_routes
@@ -92,12 +90,6 @@ def _profile_type_values(types: list[str]) -> set[str]:
 
 
 _FINGERPRINT_CONFIG_FIELDS = (
-    "date_from",
-    "date_to",
-    "radius_km",
-    "track_clip_radius_km",
-    "home_lat",
-    "home_lon",
     "min_zoom",
     "max_zoom",
     "min_zoom_target_px",
@@ -156,45 +148,6 @@ def _load_cached_profile(
     return pyramid, load_stats_panel_data(output_dir, profile)
 
 
-def _clip_tracks(
-    tracks: list[Track],
-    home_lat: float,
-    home_lon: float,
-    clip_m: float,
-) -> list[Track]:
-    """Drop GPS points further than clip_m metres from home. Empty tracks removed."""
-    clipped: list[Track] = []
-    home_lat_r = np.radians(home_lat)
-    for t in tracks:
-        lats = np.array([p[0] for p in t.points])
-        lons = np.array([p[1] for p in t.points])
-        dlat = np.radians(lats - home_lat)
-        dlon = np.radians(lons - home_lon)
-        a = np.sin(dlat / 2) ** 2 + np.cos(home_lat_r) * np.cos(np.radians(lats)) * np.sin(dlon / 2) ** 2
-        dists = EARTH_RADIUS_KM * 1000 * 2 * np.arcsin(np.sqrt(a))
-        mask = dists <= clip_m
-        if mask.any():
-            clipped.append(
-                Track(
-                    activity_id=t.activity_id,
-                    activity_type=t.activity_type,
-                    label=t.label,
-                    date_days=t.date_days,
-                    distance_m=t.distance_m,
-                    moving_time_s=t.moving_time_s,
-                    elevation_gain_m=t.elevation_gain_m,
-                    points=[t.points[i] for i in range(len(t.points)) if mask[i]],
-                )
-            )
-    log.info(
-        "Clipped tracks within %.1f km of home: %d → %d tracks",
-        clip_m / 1000,
-        len(tracks),
-        len(clipped),
-    )
-    return clipped
-
-
 def _build_profile(
     profile: str,
     tracks: list[Track],
@@ -226,7 +179,7 @@ def run(config: Config) -> str:
     profiles = config.resolved_profiles()
 
     sync_garmin(config)
-    df_all, home_lat, home_lon = load_all(config)
+    df_all = load_all(config)
     if df_all.empty:
         msg = "No activities loaded — check sources."
         raise ValueError(msg)
@@ -246,7 +199,7 @@ def run(config: Config) -> str:
     # enough to run every time and lets unchanged profiles skip track parsing.
     for profile, types in profiles.items():
         log.info("==== profile %r (types=%s) ====", profile, types)
-        runs = filter_for_profile(df_all, types, config, home_lat, home_lon)
+        runs = filter_for_profile(df_all, types)
         if runs.empty:
             log.warning("profile %r: no activities, skipping", profile)
             continue
@@ -272,11 +225,7 @@ def run(config: Config) -> str:
         if not tracks:
             log.warning("profile %r: no tracks, skipping", profile)
             return []
-        if config.track_clip_radius_km is not None and home_lat is not None and home_lon is not None:
-            tracks = _clip_tracks(tracks, home_lat, home_lon, config.track_clip_radius_km * 1000)
-            if not tracks:
-                log.warning("profile %r: no GPS points after clip, skipping", profile)
-        if tracks and profile == default_profile:
+        if profile == default_profile:
             save_routes(tracks, out_dir, input_fingerprint=fingerprints_by_profile[profile])
         return tracks
 

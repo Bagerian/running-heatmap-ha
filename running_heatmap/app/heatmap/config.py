@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfoNotFoundError
 
 # Project root = parent of the `heatmap/` package directory.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# The Home Assistant app sets HEATMAP_DATA_DIR=/data so everything it writes
-# survives updates and restarts.
+
+
 def _local_zone() -> ZoneInfo:
     # Home Assistant passes its time zone to apps as TZ.
     try:
@@ -22,6 +22,8 @@ def _local_zone() -> ZoneInfo:
 
 
 LOCAL_ZONE = _local_zone()
+# The Home Assistant app sets HEATMAP_DATA_DIR=/data so everything it writes
+# survives updates and restarts.
 DATA_ROOT = Path(os.environ.get("HEATMAP_DATA_DIR") or PROJECT_ROOT)
 DEFAULT_ACTIVITIES_DIR = DATA_ROOT / "strava_export"
 DEFAULT_CACHE_DIR = DATA_ROOT / "cache"
@@ -93,10 +95,7 @@ class Config:
     #     }
     activity_type_profiles: dict[str, list[str]] | None = None
 
-    # --- Date filter (inclusive); None = unbounded --------------------------
-    date_from: str | None = None
-    date_to: str | None = None
-
+    # --- Records and goals --------------------------------------------------
     # Records and speed stats only use runs from this month on ("2026-05").
     # Older recordings may be too inaccurate. Empty = all.
     records_from: str = ""
@@ -107,19 +106,6 @@ class Config:
     goal_month_km: float = 0
     goal_week_km: float = 0
     goal_week_runs: int = 0
-
-    # --- Geographic filter --------------------------------------------------
-    # Manual home center. None = auto-detected from densest start-point cluster.
-    # Only used when radius_km or track_clip_radius_km is set.
-    home_lat: float | None = None
-    home_lon: float | None = None
-
-    # Drop activities that START further than this from home. None = worldwide.
-    radius_km: float | None = None
-
-    # Drop individual GPS points further than this from home.
-    # Useful to cap the output extent. None = no clipping.
-    track_clip_radius_km: float | None = None
 
     # --- Tile pyramid -------------------------------------------------------
     # Zoom range to pre-render. Lower z = world view, higher z = street level.
@@ -192,13 +178,3 @@ class Config:
 
     def output_html_path(self) -> Path:
         return DEFAULT_OUTPUT_DIR / "heatmap.html"
-
-    # --- Derived predicates -------------------------------------------------
-
-    def needs_home(self) -> bool:
-        """True if any setting needs a home reference point."""
-        return (
-            self.radius_km is not None
-            or self.track_clip_radius_km is not None
-            or (self.home_lat is not None and self.home_lon is not None)
-        )

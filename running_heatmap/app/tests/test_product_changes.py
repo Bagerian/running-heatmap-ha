@@ -30,7 +30,7 @@ class ProductChangeTests(unittest.TestCase):
 
     def test_pyramid_build_has_no_hill_output(self) -> None:
         track = Track(
-            activity_id="icu-i1",
+            activity_id="garmin-1",
             activity_type="Run",
             label="Run",
             date_days=20_000,

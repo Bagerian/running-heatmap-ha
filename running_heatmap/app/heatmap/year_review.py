@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-
 from collections import defaultdict
 from datetime import date
 from datetime import timedelta
@@ -11,8 +10,8 @@ from typing import TYPE_CHECKING
 
 from heatmap import records
 from heatmap.effort_stats import DISTANCES
-from heatmap.route_store import RouteStore
 from heatmap.route_store import read_route
+from heatmap.route_store import RouteStore
 
 if TYPE_CHECKING:
     from heatmap.config import Config

@@ -67,6 +67,14 @@ const BASEMAPS = {
 const tileCache = new Map();
 let stadiaKey = "";
 
+// The dark map only loads with a Stadia key, so without one it can't be picked.
+function checkKey() {
+  const option = $("bg").querySelector('[value="dark"]');
+  option.disabled = !stadiaKey;
+  option.textContent = "Stadia Alidade Smooth Dark" + (stadiaKey ? "" : " (needs an API key)");
+  if (!stadiaKey && $("bg").value === "dark") $("bg").value = "none";
+}
+
 // Year labels under the slider, each where its year starts on the timeline (empty months are skipped,
 // so years aren't evenly spaced). Labels too close to the one before are left out.
 function yearTicks() {
@@ -168,7 +176,6 @@ function paintTiles(v, left, top, w, h) {
   }
   if (bg.dim) { ctx.fillStyle = `rgba(0, 0, 0, ${bg.dim})`; ctx.fillRect(left, top, w, h); }
 }
-function drawTiles(w, h) { paintTiles(view, 0, 0, w, h); }
 // Starts closer than this (in map units, about 30 km in Poland) are one place.
 const PLACE_RADIUS = 0.0012;
 
@@ -183,7 +190,8 @@ async function load() {
   $("empty").hidden = true;
   colours = d.colours;
   stadiaKey = d.stadia_key || "";
-  acts = d.activities.map(a => ({ ...a, t: new Date(a.date + "T12:00").getTime(), xy: a.points.map(p => merc(p[0], p[1])) }))
+  checkKey();
+  acts = d.activities.map(a => ({ ...a, t: new Date(a.start).getTime(), xy: a.points.map(p => merc(p[0], p[1])) }))
     .sort((a, b) => a.t - b.t);
   first = acts[0].t - DAY; last = acts[acts.length - 1].t + DAY;
   findSpans();
@@ -263,7 +271,7 @@ function currentPlace() {
   return p;
 }
 
-// Fly to the current place, or jump there straight away.
+// Move to the current place, or jump there straight away.
 function follow(jump = false) {
   if (!$("follow").checked) return;
   const i = currentPlace();
@@ -382,7 +390,7 @@ function draw({ dim = 0, ghostAlpha = 0, noText = false } = {}) {
 
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#151515"; ctx.fillRect(0, 0, w, h);
-  drawTiles(w, h);
+  paintTiles(view, 0, 0, w, h);
   ctx.globalAlpha = 1;
   ctx.drawImage(base, 0, 0);
   ctx.lineJoin = ctx.lineCap = "round";
@@ -452,7 +460,7 @@ function frame(ts) {
   if (!playing) return;
   const dt = lastFrame ? (ts - lastFrame) / 1000 : 0;
   lastFrame = ts;
-  // Time waits during a teleport to another place.
+  // Time waits while the view moves to another place.
   if (!flight) {
     // Stop exactly where the next visit starts, so its slower pace counts from its first activity.
     const next = visits[visitAt(now) + 1], stopAt = next && $("follow").checked ? toPlay(next.t) : playLength;
@@ -463,7 +471,7 @@ function frame(ts) {
   preloadNext();
   if (!flyStep(ts)) draw();
   setPos();
-  if (now >= last) { stop(); if (recorder) setTimeout(() => recorder.stop(), 1200); return; }
+  if (now >= last) { stop(); const r = recorder; if (r) setTimeout(() => endRecording(r), 1200); return; }
   requestAnimationFrame(frame);
 }
 
@@ -476,16 +484,22 @@ function start() {
 function stop() { playing = false; $("play").textContent = "▶"; $("play").setAttribute("aria-label", "Play"); }
 
 $("play").onclick = () => (playing ? stop() : start());
-$("pos").oninput = () => { stop(); now = toTime($("pos").value / 1000 * playLength); follow(true); draw(); };
+$("pos").oninput = () => {
+  stop();
+  now = toTime($("pos").value / 1000 * playLength);
+  if (flight) { flight = null; shownPlace = -1; }  // caught between two places: go straight to the right one
+  follow(true); draw();
+};
 $("fit").onclick = showAll;
 // The background choice is remembered in this browser.
 try { $("bg").value = localStorage.getItem("timelapse-bg") || "none"; } catch { /* storage off */ }
 $("bg").onchange = () => {
   try { localStorage.setItem("timelapse-bg", $("bg").value); } catch { /* storage off */ }
+  preloaded = -1;  // the next place needs the new map
   draw();
 };
 $("follow").onchange = () => setFollow($("follow").checked);
-window.addEventListener("resize", () => { if (view) { const old = canvas.width; resize(); view.scale *= canvas.width / old || 1; reset(); } });
+window.addEventListener("resize", () => { if (view && canvas.clientWidth) { const old = canvas.width; resize(); view.scale *= canvas.width / old; reset(); } });
 
 // Drag to move, wheel or pinch to zoom.
 let drag = null;
@@ -509,8 +523,10 @@ canvas.addEventListener("wheel", e => {
   reset();
 }, { passive: false });
 
-// Plays from the start and records it as a video file.
+// Plays from the start and records it as a video file. Pressed again, it stops there and saves.
+function endRecording(r) { if (r.state === "recording") r.stop(); }
 $("save").onclick = () => {
+  if (recorder) { stop(); endRecording(recorder); return; }
   if (!canvas.captureStream || !window.MediaRecorder) { $("note").textContent = "This browser can't record video. Try Chrome, Edge or Firefox on a computer."; return; }
   const type = ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find(t => MediaRecorder.isTypeSupported(t));
   const chunks = [];
@@ -521,12 +537,12 @@ $("save").onclick = () => {
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `Running time-lapse.${recorder.mimeType.includes("mp4") ? "mp4" : "webm"}` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    recorder = null; $("save").disabled = false; $("save").textContent = "Save video";
+    recorder = null; $("save").textContent = "Save video";
   };
-  $("save").disabled = true; $("save").textContent = "Recording…";
+  $("save").textContent = "Stop and save";
   stop(); now = first; shownPlace = -1; follow(true); draw();
   recorder.start();
-  setTimeout(start, 300);
+  setTimeout(() => { if (recorder) start(); }, 300);
 };
 load();
 </script>

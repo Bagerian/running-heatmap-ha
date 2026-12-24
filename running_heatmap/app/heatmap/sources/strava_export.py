@@ -13,8 +13,8 @@ import pandas as pd
 
 from heatmap.route_store import DELETED
 from heatmap.route_store import OK
-from heatmap.route_store import SHORT
 from heatmap.route_store import RouteStore
+from heatmap.route_store import SHORT
 from heatmap.sources import CANONICAL_COLS
 from heatmap.sources.strava_csv import read_activities
 
@@ -38,7 +38,6 @@ def _empty() -> pd.DataFrame:
     return pd.DataFrame(
         {
             "activity_id": pd.Series(dtype="object"),
-            "strava_id": pd.Series(dtype="object"),
             "date": pd.Series(dtype="datetime64[ns]"),
             "type": pd.Series(dtype="object"),
             "name": pd.Series(dtype="object"),
@@ -48,7 +47,6 @@ def _empty() -> pd.DataFrame:
             "file_path": pd.Series(dtype="object"),
             "start_lat": pd.Series(dtype="float64"),
             "start_lon": pd.Series(dtype="float64"),
-            "gps_spread_m": pd.Series(dtype="float64"),
         }
     )
 
@@ -93,8 +91,7 @@ def load(strava_dir: Path, store: RouteStore, excluded_ids: list[str] | None = N
         log.info("Strava: excluded %d activities by id (%d → %d)", before - len(raw), before, len(raw))
 
     out = pd.DataFrame()
-    out["strava_id"] = raw["Activity ID"].astype(str)
-    out["activity_id"] = "strava-" + out["strava_id"]
+    out["activity_id"] = "strava-" + raw["Activity ID"].astype(str)
     out["date"] = raw["Activity Date"]
     out["type"] = raw["Activity Type"]
     out["name"] = raw["Activity Name"].fillna("")
@@ -105,7 +102,7 @@ def load(strava_dir: Path, store: RouteStore, excluded_ids: list[str] | None = N
     has_gps = [store.state(n) == OK for n in names]
     out, names = out[has_gps].copy(), [n for n, ok in zip(names, has_gps, strict=True) if ok]
     out["file_path"] = [store.path(n) for n in names]
-    for i, col in enumerate(("start_lat", "start_lon", "gps_spread_m")):
+    for i, col in enumerate(("start_lat", "start_lon")):
         out[col] = [store.start(n)[i] for n in names]
     log.info("Strava export: %d of %d activities have GPS", len(out), len(raw))
     return out[CANONICAL_COLS]

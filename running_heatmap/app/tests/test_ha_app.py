@@ -19,20 +19,20 @@ import pandas as pd
 import ha_options
 from heatmap import activities
 from heatmap import admin
-from heatmap import year_review
 from heatmap import effort_stats
 from heatmap import import_check
-from heatmap import records
 from heatmap import layer_panel
+from heatmap import records
+from heatmap import year_review
 from heatmap.admin import count_without_gps
 from heatmap.admin import list_activities
 from heatmap.config import Config
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
-from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import read_route
 from heatmap.route_store import RouteStore
+from heatmap.route_store import SHORT
 from heatmap.route_store import UNREADABLE
 from heatmap.sources import garmin
 from heatmap.sources.strava_csv import parse_date
@@ -200,7 +200,7 @@ class GarminTests(unittest.TestCase):
         self.assertEqual(admin.include_short(self._config(), ["g-1002"]), {"ok": True, "included": 1})
         self.assertEqual(RouteStore(self.dir / "routes").state("g-1002"), OK)
         # And it reaches the map: nothing further down drops small routes.
-        df, _, _ = activities.load_all(self._config())
+        df = activities.load_all(self._config())
         self.assertIn("garmin-1002", set(df["activity_id"]))
 
     def test_old_no_gps_decisions_are_checked_once_more(self) -> None:
@@ -326,8 +326,6 @@ class EffortTests(unittest.TestCase):
         self.assertNotIn("5 km", stats["best"])
         self.assertEqual(stats["hr"], [150, 150])
         self.assertEqual(stats["temp"], [12.0, 12.0, 12.0])
-        first, second = stats["half"]
-        self.assertGreater(first, second)  # negative split
 
     def test_gps_jump_is_ignored(self) -> None:
         points = self._run([4.0] * 400)
@@ -542,6 +540,19 @@ class OptionsTests(unittest.TestCase):
                 (root / "export_1.zip").unlink()
                 ha_options.import_strava_export(config)
                 self.assertEqual(RouteStore(data / "routes").state("s-1.gpx.gz"), OK)
+
+
+class ExcludeListTests(unittest.TestCase):
+    def test_damaged_exclude_list_can_be_used_again(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "overrides.json"
+            path.write_text('{"excluded_strava_ids": ["1"')
+            data = admin._load_overrides(path)
+            self.assertEqual(data, {"excluded_strava_ids": [], "excluded_garmin_ids": []})
+            data["excluded_garmin_ids"] = ["7"]
+            admin._save_overrides(path, data)
+            self.assertEqual(admin._load_overrides(path)["excluded_garmin_ids"], ["7"])
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["overrides.json"])
 
 
 if __name__ == "__main__":

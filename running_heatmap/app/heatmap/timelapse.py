@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import os
-
 from typing import TYPE_CHECKING
 
 from heatmap import records
-from heatmap.route_store import RouteStore
 from heatmap.route_store import read_route
+from heatmap.route_store import RouteStore
 
 if TYPE_CHECKING:
     from heatmap.config import Config
@@ -28,7 +27,7 @@ def build(config: Config) -> dict:
         step = max(1, len(points) // MAX_POINTS)
         thin = points[::step] + ([points[-1]] if (len(points) - 1) % step else [])
         out.append({
-            "date": a["day"].isoformat(),
+            "start": a["start"].isoformat(),
             "type": a["type"],
             "km": round(a["km"], 1),
             "points": [[round(p[0], 5), round(p[1], 5)] for p in thin],

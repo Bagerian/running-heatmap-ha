@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from datetime import timezone
+from datetime import UTC
 from typing import TYPE_CHECKING
 
 import folium
@@ -156,7 +156,7 @@ def build_and_save(
         metadata_path = pyramid.tiles_dir / "_pyramid.json"
         if metadata_path.exists():
             heatmap_updated_at[profile] = datetime.fromtimestamp(
-                metadata_path.stat().st_mtime, timezone.utc
+                metadata_path.stat().st_mtime, UTC
             ).isoformat()
 
     m.get_root().html.add_child(

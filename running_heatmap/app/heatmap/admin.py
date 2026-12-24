@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from heatmap.config import LOCAL_ZONE
 from heatmap.config import DATA_ROOT
+from heatmap.config import LOCAL_ZONE
 from heatmap.route_store import DELETED
 from heatmap.route_store import NO_GPS
-from heatmap.route_store import SHORT
 from heatmap.route_store import OK
 from heatmap.route_store import RouteStore
+from heatmap.route_store import SHORT
 from heatmap.sources import garmin
 from heatmap.sources import strava_export
 from heatmap.sources.strava_csv import read_activities
@@ -35,9 +35,10 @@ log = logging.getLogger(__name__)
 
 
 def _load_overrides(path: Path) -> dict:
-    if not path.exists():
-        return {"excluded_strava_ids": [], "excluded_garmin_ids": []}
-    raw = json.loads(path.read_text())
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raw = {}
     return {
         "excluded_strava_ids": list(raw.get("excluded_strava_ids", [])),
         "excluded_garmin_ids": list(raw.get("excluded_garmin_ids", [])),
@@ -46,7 +47,10 @@ def _load_overrides(path: Path) -> dict:
 
 def _save_overrides(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True))
+    # Written beside it first, so a power cut can't leave half a file.
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+    tmp.replace(path)
 
 
 # --------------------------------------------------------------------------- #
@@ -214,10 +218,6 @@ def delete_activity(config: Config, source: str, activity_id: str) -> dict:
     store.save()
     set_excluded(config, source, [activity_id], excluded=False)
     return {"ok": True}
-
-
-def deleted_activities(config: Config) -> list[dict]:
-    return sorted(RouteStore(config.route_dir()).deleted().values(), key=lambda d: d["date"], reverse=True)
 
 
 def include_short(config: Config, routes: list[str]) -> dict:

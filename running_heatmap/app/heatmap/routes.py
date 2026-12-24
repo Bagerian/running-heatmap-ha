@@ -6,7 +6,7 @@ import json
 import logging
 import math
 from datetime import datetime
-from datetime import timezone
+from datetime import UTC
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -106,7 +106,7 @@ def build_routes_payload(tracks: list[Track], input_fingerprint: str | None = No
 
     return {
         "version": ROUTES_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "input_fingerprint": input_fingerprint,
         "simplify_tolerance_m": SIMPLIFY_TOLERANCE_M,
         "raw_point_count": raw_point_count,

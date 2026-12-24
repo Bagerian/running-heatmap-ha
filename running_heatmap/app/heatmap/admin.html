@@ -128,10 +128,6 @@ const state = { rows: [], sort: "date", asc: false, filter: "", src: "", excl: "
 function esc(v) {
   return String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 }
-function fmtNum(v, digits = 0) {
-  if (v == null || isNaN(v)) return "—";
-  return Number(v).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
 function fmtTime(s) {
   if (s == null || isNaN(s)) return "—";
   const h = Math.floor(s / 3600);
