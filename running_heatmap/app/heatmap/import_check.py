@@ -38,7 +38,7 @@ def garmin(config: Config, say: Callable[[str], None]) -> list[dict]:
     """Run the check, reporting line by line. Returns one row per activity."""
     key = os.environ.get("GARMIN_API_KEY")
     if not key:
-        say("✗ No Garmin API key. Enter it in the Configuration tab, save, and restart the app.")
+        say("✗ No Garmin API key. Enter it under Settings.")
         return []
     say(f"✓ API key found ({len(key)} characters)")
 

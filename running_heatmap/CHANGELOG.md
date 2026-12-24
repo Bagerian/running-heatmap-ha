@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.0
+
+- New **Settings** tab in the heatmap with all the app's settings. **Save and restart** applies them by itself. Saved API keys are never shown. The Configuration tab in Home Assistant still works and shows the same settings.
+
 ## 2.17.0
 
 - Upload your Strava export ZIP straight from the heatmap: **Import test** > **Upload Strava ZIP**. No share folder or Samba needed. It shows the progress, carries on after a short connection loss, and reads the activities as soon as it is in. The share folder still works too.

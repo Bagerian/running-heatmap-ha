@@ -22,6 +22,7 @@ from urllib.parse import parse_qs
 from urllib.parse import urlsplit
 
 import ha_options
+import ha_settings
 import strava_upload
 from heatmap import activity_detail
 from heatmap import configure_logging
@@ -49,6 +50,7 @@ PORT = int(os.environ.get("HEATMAP_PORT") or 8099)
 # Nothing else may connect, because the app has no login of its own.
 ALLOWED_CLIENTS = {"172.30.32.2", "127.0.0.1"}
 MAX_BODY = 1_000_000
+STARTED = time.time()
 
 PAGES = {
     "/": APP_DIR / "shell.html",
@@ -58,6 +60,7 @@ PAGES = {
     "/activity.html": APP_DIR / "activity.html",
     "/year.html": APP_DIR / "year.html",
     "/timelapse.html": APP_DIR / "timelapse.html",
+    "/settings.html": APP_DIR / "settings.html",
 }
 
 
@@ -137,7 +140,7 @@ class Updater:
         if code == 0:
             self.error = None
         elif code == -9:  # noqa: PLR2004
-            self.error = "The device ran out of memory. Lower “Map detail” in the Configuration tab, then restart the app."
+            self.error = "The device ran out of memory. Lower “Map detail” in Settings."
         else:
             errors = [line for line in tail if line.startswith("ERROR: ")]
             self.error = _friendly(errors[-1][7:] if errors else f"The update stopped (code {code}). See the Log tab.")
@@ -146,6 +149,7 @@ class Updater:
     def status(self) -> dict:
         html = config.output_html_path()
         return {
+            "started": STARTED,
             "running": self.running,
             "step": self.step if self.running else "",
             "error": self.error,
@@ -178,7 +182,7 @@ def _has_strava() -> bool:
 
 def _friendly(message: str) -> str:
     if message.startswith(("No activities loaded", "No profile produced")):
-        return "No GPS activities were found yet. Add a Strava export or a Garmin API key. The Documentation tab explains both."
+        return "No GPS activities were found yet. Upload your Strava export under Import test, or add a Garmin API key under Settings."
     return message
 
 
@@ -244,6 +248,11 @@ class Handler(HeatmapHandler):
             self._send(200, "text/html; charset=utf-8", PAGES[path].read_bytes())
         elif path == "/api/status":
             self._send_json(updater.status())
+        elif path == "/api/settings":
+            try:
+                self._send_json({"settings": ha_settings.read()})
+            except ha_settings.SettingsError as err:
+                self._send_json({"error": str(err)})
         elif path == "/api/garmin-test":
             self._send_json(garmin_check.state())
         elif path == "/api/strava-test":
@@ -292,6 +301,16 @@ class Handler(HeatmapHandler):
 
         if path == "/api/update":
             self._send_json({"ok": updater.request()})
+        elif path == "/api/settings":
+            try:
+                ha_settings.save(body)
+            except ha_settings.SettingsError as err:
+                self._send_json({"ok": False, "error": str(err)})
+                return
+            self._send_json({"ok": True, "started": STARTED})
+            log.info("Settings changed (%s), restarting", ", ".join(sorted(body)))
+            # A moment later, so the answer reaches the browser first.
+            threading.Timer(1, ha_settings.restart).start()
         elif path == "/api/upload-cancel":
             strava_upload.cancel(str(body.get("id") or ""))
             self._send_json({"ok": True})

@@ -129,7 +129,7 @@ class GarminClient:
             if r.status_code in (401, 403):
                 raise GarminAuthError(
                     "Garmin refused the API key. It may have expired. Create a new one at connect.garmin.com "
-                    "(Settings > Personal API Key) and enter it in the app's Configuration tab."
+                    "(Settings > Personal API Key) and enter it in the heatmap under Settings."
                 )
             r.raise_for_status()
             return r

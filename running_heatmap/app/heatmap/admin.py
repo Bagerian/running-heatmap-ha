@@ -250,7 +250,7 @@ def reimport_garmin(config: Config, activity_id: str) -> dict:
     """Drop one activity's stored file and download it again."""
     api_key = os.environ.get("GARMIN_API_KEY")
     if not api_key:
-        return {"ok": False, "error": "No Garmin API key is set in the Configuration tab."}
+        return {"ok": False, "error": "No Garmin API key is set. Add it under Settings."}
     cache_dir = config.resolved_garmin_cache_dir()
     store = RouteStore(config.route_dir())
     garmin.forget(cache_dir, store, activity_id)

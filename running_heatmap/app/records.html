@@ -225,7 +225,7 @@ function podium(title, items) {
 }
 const behind = s => Math.round(s) > 0 ? `+${fmtTime(s)}` : "same time";
 
-// Progress towards the goals set on the Configuration tab. Runs only.
+// Progress towards the goals set in Settings. Runs only.
 function goals(d) {
   const g = d.goals;
   if (!g) return [];

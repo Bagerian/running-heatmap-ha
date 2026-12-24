@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings</title>
+<style>
+  :root { --bg: #111; --card: #1b1b1b; --line: #2a2a2a; --muted: #9a9a9a; --accent: #ffb14b; --ok: #4ade80; --bad: #f87171; }
+  body { margin: 0; padding: 14px 16px 90px; background: var(--bg); color: #eee; font: 14px/1.5 system-ui, sans-serif; }
+  form { columns: 330px 3; column-gap: 14px; max-width: 1200px; }
+  fieldset { margin: 0 0 14px; break-inside: avoid; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  h2 { margin: 0 0 6px; font-size: 15px; }
+  .field { padding: 10px 0; border-top: 1px solid var(--line); }
+  .field:first-of-type { border-top: 0; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  label { flex: 1; font-weight: 600; }
+  input, select { font: inherit; color: #eee; background: #262626; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px 9px; width: 130px; box-sizing: border-box; color-scheme: dark; }
+  .wide .row { flex-wrap: wrap; } .wide label { flex: 1 0 100%; } .wide input { flex: 1; width: auto; min-width: 0; }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  input:invalid { border-color: var(--bad); }
+  .unit { color: var(--muted); font-size: 12px; width: 34px; }
+  .help { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+  a { color: var(--accent); }
+  button { font: inherit; font-weight: 600; border-radius: 6px; padding: 7px 14px; border: 0; cursor: pointer; background: var(--accent); color: #111; }
+  button.plain { background: #2b2b2b; color: #eee; }
+  button:disabled { opacity: .5; cursor: default; }
+  #bar { position: fixed; inset: auto 0 0 0; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #1b1b1b; border-top: 1px solid #333; }
+  #msg { flex: 1; font-size: 13px; color: var(--muted); }
+  #msg.bad { color: var(--bad); } #msg.ok { color: var(--ok); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<form id="form" novalidate></form>
+<div id="bar"><span id="msg" role="status">Loading…</span><button id="undo" class="plain" type="button" hidden>Undo changes</button><button id="save" form="form" disabled>Save and restart</button></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v);
+  e.append(...kids.filter(k => k != null && k !== false));
+  return e;
+};
+const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+
+// Limits as in config.yaml. Home Assistant checks them again when saving.
+const GROUPS = [
+  ["Garmin Connect", [
+    ["garmin_api_key", "Garmin API key", "key", {}, () => ["Adds new activities by itself. Create one on ", link("https://connect.garmin.com/app/settings/personalApiToken", "Garmin Connect"), "."]],
+    ["garmin_key_created", "Key created on", "date", {}, "You get a reminder before the key expires. Leave empty for no reminder."],
+    ["garmin_key_valid", "Key valid for", "select", { options: ["30 days", "90 days", "180 days", "1 year"] }, "The same choice you made on the Garmin website."],
+    ["update_every_hours", "Update every", "number", { min: 0, max: 168, step: 1, unit: "hours" }, "How often to look for new activities. 0 means only at start or when you press Update now."],
+  ]],
+  ["Running goals", [
+    ["goal_year_km", "This year", "number", { min: 0, max: 100000, step: "any", unit: "km" }],
+    ["goal_month_km", "Each month", "number", { min: 0, max: 10000, step: "any", unit: "km" }],
+    ["goal_week_km", "Each week", "number", { min: 0, max: 3000, step: "any", unit: "km" }],
+    ["goal_week_runs", "Runs each week", "number", { min: 0, max: 21, step: 1, unit: "" }, "Shown at the top of the Records page. 0 means no goal."],
+  ]],
+  ["Records", [
+    ["records_from", "Count runs from", "text", { pattern: "\\d{4}-(0[1-9]|1[0-2])", placeholder: "2026-05", maxlength: 7 }, "Year and month. Older recordings can be less accurate. Leave empty to use all runs."],
+    ["new_record_days", "Mark new records for", "number", { min: 0, max: 365, step: 1, unit: "days" }, "Counted from the day of the activity. 0 turns the marking off."],
+  ]],
+  ["Map", [
+    ["include_walks", "Include walks", "check"],
+    ["include_rides", "Include rides", "check", {}, "Outdoor cycling. Adds time to each update."],
+    ["max_detail", "Map detail", "number", { min: 12, max: 17, step: 1, unit: "" }, "12 to 17. Each step up needs several times more time, memory and disk space. 15 suits most devices."],
+    ["stadia_api_key", "Stadia Maps API key", "key", {}, () => ["Optional. Adds the dark map and two more backgrounds. Free at ", link("https://client.stadiamaps.com/signup/", "stadiamaps.com"), "."]],
+  ]],
+];
+const DEFAULTS = { garmin_key_created: "", garmin_key_valid: "1 year", update_every_hours: 24, goal_year_km: 0, goal_month_km: 0, goal_week_km: 0,
+  goal_week_runs: 0, records_from: "", new_record_days: 14, include_walks: false, include_rides: false, max_detail: 15 };
+
+let saved = {}, fields = {}, saving = false;
+
+function field([name, label, kind, opts = {}, help]) {
+  const id = `f-${name}`, value = saved[name] ?? DEFAULTS[name];
+  const extra = [];
+  let input;
+  const f = { changed: () => f.value() !== value };
+  if (kind === "key") {
+    const isSet = !!saved[name];
+    let remove = false;
+    input = el("input", { id, type: "password", autocomplete: "off", placeholder: isSet ? "Saved (hidden)" : "Paste your key" });
+    f.value = () => remove ? "" : input.value.trim() || null;
+    f.changed = () => remove || !!input.value.trim();
+    if (isSet) {
+      const b = el("button", { type: "button", class: "plain" }, "Remove");
+      b.onclick = () => { remove = !remove; input.value = ""; input.disabled = remove; b.textContent = remove ? "Keep" : "Remove"; input.placeholder = remove ? "Will be removed" : "Saved (hidden)"; check(); };
+      extra.push(b);
+    }
+    // A new key was most likely made today.
+    if (name === "garmin_api_key") input.addEventListener("input", () => {
+      const created = fields.garmin_key_created;
+      if (input.value.trim() && !created.changed()) { const d = new Date(); created.input.value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10); check(); }
+    });
+  } else if (kind === "select") {
+    input = el("select", { id }, ...opts.options.map(o => el("option", {}, o)));
+    input.value = value;
+    f.value = () => input.value;
+  } else if (kind === "check") {
+    input = el("input", { id, type: "checkbox" });
+    input.checked = value === true;
+    f.value = () => input.checked;
+  } else {
+    const { unit, ...attrs } = opts;
+    input = el("input", { id, type: kind, required: kind === "number" ? "" : null, ...attrs });
+    input.value = value;
+    f.value = () => kind === "number" ? Number(input.value) : input.value.trim();
+    if (unit != null) extra.push(el("span", { class: "unit" }, unit));
+  }
+  f.input = input;
+  fields[name] = f;
+  const text = typeof help === "function" ? help() : help ? [help] : null;
+  return el("div", { class: `field${kind === "key" ? " wide" : ""}` }, el("div", { class: "row" }, el("label", { for: id }, label), input, ...extra),
+    text && el("p", { class: "help" }, ...text));
+}
+
+function show() {
+  fields = {};
+  $("form").replaceChildren(...GROUPS.map(([title, list]) => el("fieldset", {}, el("h2", {}, title), ...list.map(field))));
+  check();
+}
+
+const say = (text, cls = "") => { $("msg").textContent = text; $("msg").className = cls; };
+const changes = () => Object.fromEntries(Object.entries(fields).filter(([, f]) => f.changed()).map(([k, f]) => [k, f.value()]));
+
+function check() {
+  if (saving) return;
+  const n = Object.keys(changes()).length, bad = Object.values(fields).some(f => !f.input.disabled && !f.input.validity.valid);
+  $("save").disabled = !n || bad;
+  $("undo").hidden = !n;
+  window.busy = n > 0;  // the shell keeps this page as it is while there are changes
+  say(bad ? "Check the values marked in red." : n ? `${n} ${n === 1 ? "change" : "changes"} not saved yet.` : "Saving restarts the app, which takes about half a minute.", bad ? "bad" : "");
+}
+
+async function load() {
+  try {
+    const d = await (await fetch("api/settings")).json();
+    if (d.error) { say(d.error, "bad"); return false; }
+    saved = d.settings;
+    show();
+    return true;
+  } catch { say("The settings could not be loaded. Reload the page to try again.", "bad"); return false; }
+}
+
+const lock = on => { saving = on; for (const f of document.querySelectorAll("fieldset")) f.disabled = on; $("save").disabled = on; $("undo").hidden = on; };
+
+$("form").addEventListener("input", check);
+$("undo").onclick = show;
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  if ($("save").disabled) return;
+  const body = JSON.stringify(changes());
+  lock(true); say("Saving…");
+  let answer;
+  try {
+    answer = await (await fetch("api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body })).json();
+  } catch { answer = { ok: false, error: "The app didn't answer. Try again." }; }
+  if (!answer.ok) { lock(false); check(); say(answer.error, "bad"); return; }
+  say("Saved. The app is restarting…");
+  // Back when the status comes from a newly started app.
+  for (const end = Date.now() + 180e3; Date.now() < end;) {
+    await new Promise(done => setTimeout(done, 2000));
+    try {
+      const r = await fetch("api/status");
+      if (r.ok && (await r.json()).started !== answer.started) {
+        lock(false);
+        if (await load()) say("Saved. The map updates by itself if something on it changed.", "ok");
+        return;
+      }
+    } catch { /* still restarting */ }
+  }
+  lock(false); window.busy = false;
+  say("Saved, but the app hasn't restarted. Restart it under Settings > Apps > Running Heatmap.", "bad");
+};
+load();
+</script>
+</body>
+</html>

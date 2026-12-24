@@ -189,11 +189,11 @@ async function loadChecks() {
     ["On the map", g.on_map],
     ["Left out or in Strava", g.left_out],
     g.first ? ["Since", fmtDay(g.first)] : null,
-  ] : [["Not imported yet", g.key ? "press Update now" : "add the key in Configuration"]]);
+  ] : [["Not imported yet", g.key ? "press Update now" : "add the key in Settings"]]);
   if (g.key) {
     const k = g.key_expiry;
     const day = k && new Date(k.expires + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-    $("garmin-facts").append(el("div", { class: k && k.warn ? "bad" : null }, el("span", {}, "Key expires"), el("span", {}, day || "enter its date in Configuration")));
+    $("garmin-facts").append(el("div", { class: k && k.warn ? "bad" : null }, el("span", {}, "Key expires"), el("span", {}, day || "enter its date in Settings")));
   }
 
   leftRows = d.left_out;
@@ -288,7 +288,7 @@ async function pollGarmin(onLoad = false) {
 // --- Upload of the Strava ZIP ---------------------------------------------
 // Sent in small pieces: Home Assistant limits the size of one request.
 const PIECE = 4 * 2 ** 20;
-let upload = null;  // {id, cancelled} while one is going on; the shell looks at window.uploading
+let upload = null;  // {id, cancelled} while one is going on; the shell looks at window.busy
 const say = (text, bad) => { $("zip-note").textContent = text; $("zip-note").style.color = bad ? "var(--bad)" : ""; };
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
@@ -311,7 +311,7 @@ async function uploadZip(file) {
   if (!/\.zip$/i.test(file.name)) { say("Choose the ZIP file that Strava sent you, without unpacking it.", true); return; }
   if (!file.size) { say("That file is empty.", true); return; }
   upload = { id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""), cancelled: false };
-  window.uploading = true;
+  window.busy = true;
   $("zip-btn").textContent = "Cancel upload"; $("zip-btn").className = "plain";
   $("zip-bar").hidden = false; $("zip-bar").value = 0;
   say("Starting…");
@@ -331,7 +331,7 @@ async function uploadZip(file) {
   } catch (err) {
     say(upload.cancelled ? "Upload cancelled." : `The upload failed: ${err.message}. Please try again.`, !upload.cancelled);
   } finally {
-    upload = null; window.uploading = false;
+    upload = null; window.busy = false;
     $("zip-btn").textContent = "Upload Strava ZIP"; $("zip-btn").className = "";
     $("zip-bar").hidden = true; $("zip").value = "";
   }

@@ -35,12 +35,13 @@
   <button id="tab-year" aria-pressed="false">Year</button>
   <button id="tab-timelapse" aria-pressed="false">Time-lapse</button>
   <button id="tab-test" aria-pressed="false">Import test</button>
+  <button id="tab-settings" aria-pressed="false">Settings</button>
   <button id="panels" aria-pressed="false" hidden>Options</button>
   <span id="status" role="status"></span>
   <button id="update">Update now</button>
 </header>
 <div id="error" role="alert" hidden></div>
-<div id="key-note" role="status" hidden><span><b></b> Create a new one on <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Garmin Connect</a>, then enter the key and its date in this app's Configuration tab and restart the app.</span><button id="key-later">Remind me in 3 days</button></div>
+<div id="key-note" role="status" hidden><span><b></b> Create a new one on <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Garmin Connect</a>, then paste it under Settings.</span><button id="key-settings">Open Settings</button><button id="key-later">Remind me in 3 days</button></div>
 <main>
   <iframe id="map" title="Map" hidden></iframe>
   <iframe id="activities" title="Activities" hidden></iframe>
@@ -48,6 +49,7 @@
   <iframe id="year" title="Year in review" hidden></iframe>
   <iframe id="timelapse" title="Time-lapse" hidden></iframe>
   <iframe id="test" title="Import test" hidden></iframe>
+  <iframe id="settings" title="Settings" hidden></iframe>
   <div id="detail" hidden>
     <div id="detail-bar"><button id="detail-close">✕ Close</button></div>
     <iframe id="detail-frame" title="Activity"></iframe>
@@ -58,7 +60,7 @@
 const $ = id => document.getElementById(id);
 let tab = "map", status = null, shownMap = 0;
 // Tab → page loaded when it is opened. The map is loaded when there is one.
-const TABS = { map: null, activities: "activities.html", records: "records.html", year: "year.html", timelapse: "timelapse.html", test: "import-test.html" };
+const TABS = { map: null, activities: "activities.html", records: "records.html", year: "year.html", timelapse: "timelapse.html", test: "import-test.html", settings: "settings.html" };
 
 function draw() {
   if (!status) return;
@@ -85,7 +87,7 @@ function draw() {
 
   if (!s.has_map) {
     const [title, text] = !s.configured
-      ? ["Add your activities", "For past activities, open Import test and upload your Strava export ZIP. For new ones, enter a Garmin API key in this app's Configuration tab and restart it. The Documentation tab explains both."]
+      ? ["Add your activities", "For past activities, open Import test and upload your Strava export ZIP. For new ones, add a Garmin API key under Settings. The app's Documentation tab explains both."]
       : s.running
       ? ["Making your map", "The first one can take from a few minutes to over an hour, depending on how many activities you have. You can leave this page. It carries on in the background."]
       : ["No map yet", "Press Update now to try again."];
@@ -106,6 +108,7 @@ function drawKeyNote(key) {
     : n === 0 ? "Your Garmin API key expires today."
     : `Your Garmin API key expires in ${n} ${n === 1 ? "day" : "days"} (${day}).`;
 }
+$("key-settings").onclick = () => $("tab-settings").click();
 $("key-later").onclick = () => {
   keyLater = Date.now() + 3 * 86400e3;
   try { localStorage.setItem("key-later", keyLater); } catch { /* storage off */ }
@@ -145,8 +148,8 @@ $("panels").onclick = () => { panels = !panels; drawPanels(); };
 for (const [name, page] of Object.entries(TABS)) {
   $(`tab-${name}`).onclick = () => {
     tab = name;
-    // Reloaded, so it shows the latest numbers, unless that would stop an upload.
-    if (page && !($(name).contentWindow && $(name).contentWindow.uploading)) $(name).src = page;
+    // Reloaded, so it shows the latest numbers, unless that would stop an upload or lose changes.
+    if (page && !($(name).contentWindow && $(name).contentWindow.busy)) $(name).src = page;
     $("detail").hidden = true;
     draw();
   };

@@ -17,6 +17,7 @@ import httpx
 import pandas as pd
 
 import ha_options
+import ha_settings
 import strava_upload
 from heatmap import activities
 from heatmap import admin
@@ -559,6 +560,39 @@ class GarminKeyTests(unittest.TestCase):
         self.assertIsNone(key("", "1 year", date(2026, 1, 1)))
         self.assertIsNone(key("2026-02-31", "1 year", date(2026, 3, 1)))
         self.assertIsNone(key("2026-01-01", "1 year", date(2026, 3, 1), api_key=""))
+
+
+class SettingsTests(unittest.TestCase):
+    def test_keys_stay_hidden_and_other_settings_are_kept(self) -> None:
+        stored = {"garmin_api_key": "secret-1", "stadia_api_key": "!secret stadia", "max_detail": 15, "other": 1}
+        sent = []
+
+        def request(method: str, url: str, **kwargs: object) -> httpx.Response:
+            if method == "POST":
+                sent.append(kwargs["json"]["options"])
+            return httpx.Response(200, json={"result": "ok", "data": {"options": stored}})
+
+        with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "t"}), patch.object(httpx, "request", request):
+            shown = ha_settings.read()
+            self.assertEqual(shown, {"garmin_api_key": True, "stadia_api_key": True, "max_detail": 15})
+            ha_settings.save({"max_detail": 14})
+            self.assertEqual(sent, [stored | {"max_detail": 14}])
+            for wrong in ({}, {"boot": "manual"}):
+                with self.assertRaises(ha_settings.SettingsError):
+                    ha_settings.save(wrong)
+
+    def test_settings_match_the_app_configuration(self) -> None:
+        self.assertEqual(ha_settings.NAMES, set(self._options()))
+        page = (Path(ha_settings.__file__).parent / "settings.html").read_text()
+        for name in ha_settings.NAMES:
+            self.assertIn(f'["{name}", ', page)
+
+    def _options(self) -> list[str]:
+        path = Path(ha_settings.__file__).parent.parent / "config.yaml"
+        if not path.exists():  # not part of the installed app
+            self.skipTest("config.yaml not here")
+        block = path.read_text().split("\noptions:\n")[1].split("\nschema:")[0]
+        return [line.split(":")[0].strip() for line in block.splitlines()]
 
 
 class UploadTests(unittest.TestCase):

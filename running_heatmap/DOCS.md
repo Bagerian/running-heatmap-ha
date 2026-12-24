@@ -19,7 +19,7 @@ The app keeps only the route of each activity, so you can delete the ZIP once th
 1. Sign in at [connect.garmin.com](https://connect.garmin.com/app/settings/personalApiToken) and open **Settings > Personal API Key**.
 2. Select **Create Key**, accept the terms and choose how long it should last. The longest is one year.
 3. Copy the key straight away. Garmin shows it only once.
-4. In Home Assistant, open this app's **Configuration** tab, paste the key. Under **Garmin key created on** enter today's date, and under **Garmin key valid for** choose the same length as on the Garmin website. Select **Save** and restart the app.
+4. In the heatmap, open **Settings** and paste the key. Under **Key valid for** choose the same length as on the Garmin website. Press **Save and restart**.
 
 The app continues where your Strava export ends, so add the export first. Without an export it starts with the last 30 days. Activities found in both places are shown once.
 
@@ -40,7 +40,7 @@ With the date filled in, the heatmap reminds you three weeks before the key expi
 | Include walks / rides | Adds those activity types. |
 | Stadia Maps API key | Adds two extra background maps, and the dark map on the Year and Time-lapse pages. |
 
-Restart the app after changing a setting.
+Change them in the heatmap under **Settings**: **Save and restart** applies them by itself. Saved keys are not shown there, only that one is set. The same settings are on the app's **Configuration** tab in Home Assistant; restart the app after changing them there.
 
 ## Records
 
@@ -52,7 +52,7 @@ Times come from GPS, so they can differ by a few seconds from Strava or Garmin. 
 
 ## Goals
 
-Set a running goal on the Configuration tab: for the year, per month, per week, or a number of runs per week. The Records page then starts with your progress: a ring for the year with how far ahead or behind schedule you are and how much a day it takes to make it, a line of your distance against a steady pace, and bars for the week and month. Goals count runs and trail runs.
+Set a running goal under **Settings**: for the year, per month, per week, or a number of runs per week. The Records page then starts with your progress: a ring for the year with how far ahead or behind schedule you are and how much a day it takes to make it, a line of your distance against a steady pace, and bars for the week and month. Goals count runs and trail runs.
 
 ## Activity details
 
@@ -64,7 +64,7 @@ The time per kilometre and the charts are worked out from the original file. For
 
 The **Year** tab sums up a year on a poster-style card: your routes fill the card, with your total distance, number of activities, time, climbing, best 5 km against the year before, longest activity, top month and longest streak. Beside the card you'll find every day of the year, your distance month by month (last year in grey next to it), what time of day you usually start, and the year in numbers. Drag the map on the card to move it, and scroll or use **−** and **+** below it to zoom. **Reset** fits all your routes again. Each year remembers its own view in your browser. Pick another year from the list. The background list puts your routes on a dark map (Stadia Alidade Smooth Dark) or a topographic map (Esri) instead of black. **Save as picture** saves the card as a PNG to keep or send. It is made in your browser.
 
-The dark map comes from Stadia Maps and needs your Stadia API key in the **stadia_api_key** setting on the Configuration tab (free at stadiamaps.com).
+The dark map comes from Stadia Maps and needs your Stadia API key under **Settings** (free at stadiamaps.com).
 
 ## Time-lapse
 
