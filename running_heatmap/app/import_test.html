@@ -54,6 +54,7 @@
   #left-card .head { flex-wrap: wrap; }
   #include-btn { margin-left: auto; }
   #msg { font-size: 12px; color: var(--muted); }
+  #zip-bar { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -69,7 +70,10 @@
   <div class="card">
     <div class="head"><span class="dot" id="strava-dot"></span><h2>Strava export</h2><span class="pill" id="strava-pill"></span></div>
     <div class="facts" id="strava-facts"></div>
-    <div class="actions"><button id="strava-run" class="plain">Check again</button><button class="link" data-show="strava-lines">Details</button></div>
+    <div class="actions"><button id="zip-btn">Upload Strava ZIP</button><button id="strava-run" class="plain">Check again</button><button class="link" data-show="strava-lines">Details</button></div>
+    <input type="file" id="zip" accept=".zip,application/zip" hidden>
+    <progress id="zip-bar" max="1" value="0" hidden></progress>
+    <div class="note" id="zip-note" role="status"></div>
     <pre id="strava-lines" hidden></pre>
   </div>
 
@@ -174,7 +178,7 @@ async function loadChecks() {
     s.short ? ["Too short, left out", s.short] : null,
     s.unread ? ["Not read", s.unread, true] : null,
     s.first ? ["From – to", `${fmtDay(s.first)} – ${fmtDay(s.last)}`] : null,
-  ] : [["Put the ZIP in", "share/running-heatmap"]]);
+  ] : [["Nothing imported yet", "upload your ZIP below"]]);
   $("strava-lines").textContent = s.lines.join("\n");
 
   if (g.key) { setPill("garmin-pill", "API key set", COLOURS.ok); $("garmin-dot").style.background = COLOURS.ok; }
@@ -280,6 +284,80 @@ async function pollGarmin(onLoad = false) {
   if (s.running) setTimeout(pollGarmin, 1000);
   else loadChecks();
 }
+
+// --- Upload of the Strava ZIP ---------------------------------------------
+// Sent in small pieces: Home Assistant limits the size of one request.
+const PIECE = 4 * 2 ** 20;
+let upload = null;  // {id, cancelled} while one is going on; the shell looks at window.uploading
+const say = (text, bad) => { $("zip-note").textContent = text; $("zip-note").style.color = bad ? "var(--bad)" : ""; };
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+async function sendPiece(file, at) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(`api/upload?id=${upload.id}&offset=${at}&total=${file.size}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file.slice(at, at + PIECE) });
+      if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      if (attempt === 5 || upload.cancelled) throw err;
+      say("Connection lost, trying again…");
+      await wait(2000 * attempt);
+    }
+  }
+}
+
+async function uploadZip(file) {
+  if (!/\.zip$/i.test(file.name)) { say("Choose the ZIP file that Strava sent you, without unpacking it.", true); return; }
+  if (!file.size) { say("That file is empty.", true); return; }
+  upload = { id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""), cancelled: false };
+  window.uploading = true;
+  $("zip-btn").textContent = "Cancel upload"; $("zip-btn").className = "plain";
+  $("zip-bar").hidden = false; $("zip-bar").value = 0;
+  say("Starting…");
+  const mb = n => (n / 2 ** 20).toFixed(n < 10 * 2 ** 20 ? 1 : 0);
+  try {
+    let at = 0, done = false;
+    while (!done) {
+      const r = await sendPiece(file, at);
+      if (upload.cancelled) { await post("api/upload-cancel", { id: upload.id }); say("Upload cancelled."); return; }
+      if (!r.ok) { say(r.error, true); return; }
+      at = r.received; done = r.done;
+      $("zip-bar").value = at / file.size;
+      say(`Uploading: ${mb(at)} of ${mb(file.size)} MB. You can use the other tabs, but keep this window open.`);
+    }
+    say("Uploaded. Reading your activities…");
+    followUpdate();
+  } catch (err) {
+    say(upload.cancelled ? "Upload cancelled." : `The upload failed: ${err.message}. Please try again.`, !upload.cancelled);
+  } finally {
+    upload = null; window.uploading = false;
+    $("zip-btn").textContent = "Upload Strava ZIP"; $("zip-btn").className = "";
+    $("zip-bar").hidden = true; $("zip").value = "";
+  }
+}
+
+// Wait until the export has been read and the map is drawn, then show the new numbers.
+async function followUpdate() {
+  for (let quiet = 0; quiet < 2;) {
+    await wait(3000);
+    if (upload) return;
+    try {
+      const s = await (await fetch("api/status")).json();
+      if (s.running) { quiet = 0; say(`Reading your activities: ${s.step || "starting"}`); } else quiet++;
+      if (quiet === 2) {
+        say(s.error || "Done. Your activities are on the map. If the button at the top says Show new map, press it.", !!s.error);
+        loadYears(); loadChecks();
+      }
+    } catch { /* app restarting; ask again */ }
+  }
+}
+
+$("zip-btn").onclick = () => {
+  if (upload) { upload.cancelled = true; say("Cancelling…"); } else $("zip").click();
+};
+$("zip").onchange = () => { if ($("zip").files[0]) uploadZip($("zip").files[0]); };
+window.addEventListener("beforeunload", e => { if (upload) e.preventDefault(); });
 
 $("strava-run").onclick = loadChecks;
 $("garmin-run").onclick = async () => {

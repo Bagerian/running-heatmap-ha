@@ -22,6 +22,7 @@ from urllib.parse import parse_qs
 from urllib.parse import urlsplit
 
 import ha_options
+import strava_upload
 from heatmap import activity_detail
 from heatmap import configure_logging
 from heatmap import import_check
@@ -82,6 +83,10 @@ class Updater:
             return False
         self.wake.set()
         return True
+
+    def request_after_this(self) -> None:
+        """Update now, or straight after the update that is running."""
+        self.wake.set()
 
     def _loop(self) -> None:
         full = True  # at start and on "Update now", check every period again
@@ -271,6 +276,9 @@ class Handler(HeatmapHandler):
         if not self._allowed():
             return
         path = urlsplit(self.path).path
+        if path == "/api/upload":
+            self._upload(parse_qs(urlsplit(self.path).query))
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
@@ -284,6 +292,9 @@ class Handler(HeatmapHandler):
 
         if path == "/api/update":
             self._send_json({"ok": updater.request()})
+        elif path == "/api/upload-cancel":
+            strava_upload.cancel(str(body.get("id") or ""))
+            self._send_json({"ok": True})
         elif path == "/api/garmin-test":
             garmin_check.start()
             self._send_json({"ok": True})
@@ -303,6 +314,37 @@ class Handler(HeatmapHandler):
             self._delete_or_restore(path == "/api/delete", str(body.get("source") or ""), str(body.get("id") or ""))
         else:
             self.send_error(404)
+
+    def _upload(self, query: dict) -> None:
+        """One piece of a Strava export ZIP."""
+
+        def value(name: str) -> str:
+            return (query.get(name) or [""])[0]
+
+        try:
+            length, offset, total = int(self.headers.get("Content-Length") or 0), int(value("offset")), int(value("total"))
+        except ValueError:
+            self._send_json({"ok": False, "error": "bad request"}, 400)
+            return
+        if not 0 < length <= strava_upload.MAX_PIECE:
+            self._send_json({"ok": False, "error": "bad request"}, 400)
+            return
+        piece = self.rfile.read(length)
+        if len(piece) != length:
+            return  # the connection broke; the browser sends this piece again
+        try:
+            result = strava_upload.add_piece(value("id"), offset, total, piece)
+        except strava_upload.UploadError as err:
+            self._send_json({"ok": False, "error": str(err)})
+            return
+        except OSError as err:
+            log.exception("Upload failed")
+            self._send_json({"ok": False, "error": f"The file could not be saved: {err.strerror or err}"})
+            return
+        if result["done"]:
+            log.info("Strava export uploaded (%d MB)", total // 2**20)
+            updater.request_after_this()
+        self._send_json(result)
 
     def _reimport(self, activity_id: str) -> None:
         if not re.fullmatch(r"\w+", activity_id):
@@ -364,7 +406,7 @@ class Handler(HeatmapHandler):
         if not delete and source == "strava" and ha_options._newest_export() is None:
             updater.lock.release()
             self._send_json({"ok": False, "error": "Restoring needs your Strava export ZIP in the share folder, "
-                             "because the activity is read from it again. Put the ZIP back and try again."})
+                             "because the activity is read from it again. Upload it on this page and try again."})
             return
         try:
             action = delete_activity if delete else restore_activity
@@ -395,6 +437,7 @@ def main() -> None:
     config.output_dir().mkdir(parents=True, exist_ok=True)
     try:
         ha_options.SHARE_DIR.mkdir(parents=True, exist_ok=True)
+        strava_upload.clean_up()
     except OSError as err:
         log.warning("Could not create %s: %s", ha_options.SHARE_DIR, err)
     updater.start()

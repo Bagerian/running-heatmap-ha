@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.17.0
+
+- Upload your Strava export ZIP straight from the heatmap: **Import test** > **Upload Strava ZIP**. No share folder or Samba needed. It shows the progress, carries on after a short connection loss, and reads the activities as soon as it is in. The share folder still works too.
+
 ## 2.16.0
 
 - Reminder before your Garmin API key expires. Enter the day you created the key and how long it is valid on the Configuration tab. The heatmap shows a message three weeks before (one week for a 30-day key), and Import test shows the expiry date.

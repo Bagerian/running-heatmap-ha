@@ -17,6 +17,7 @@ import httpx
 import pandas as pd
 
 import ha_options
+import strava_upload
 from heatmap import activities
 from heatmap import admin
 from heatmap import effort_stats
@@ -558,6 +559,45 @@ class GarminKeyTests(unittest.TestCase):
         self.assertIsNone(key("", "1 year", date(2026, 1, 1)))
         self.assertIsNone(key("2026-02-31", "1 year", date(2026, 3, 1)))
         self.assertIsNone(key("2026-01-01", "1 year", date(2026, 3, 1), api_key=""))
+
+
+class UploadTests(unittest.TestCase):
+    ID = "0123456789abcdef"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.share = Path(tmp.name)
+        share = patch.object(ha_options, "SHARE_DIR", self.share)
+        share.start()
+        self.addCleanup(share.stop)
+
+    def _zip(self, name: str) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(name, "x" * 500)
+        return buf.getvalue()
+
+    def test_pieces_become_the_export(self) -> None:
+        data = self._zip("export_1/activities.csv")
+        n = len(data)
+        self.assertEqual(strava_upload.add_piece(self.ID, 0, n, data[:100])["received"], 100)
+        # The answer got lost and the browser sends the same piece again.
+        self.assertEqual(strava_upload.add_piece(self.ID, 0, n, data[:100])["received"], 100)
+        self.assertTrue(strava_upload.add_piece(self.ID, 100, n, data[100:])["done"])
+        self.assertEqual((self.share / strava_upload.NAME).read_bytes(), data)
+        self.assertEqual(ha_options._newest_export()[0].name, strava_upload.NAME)
+        self.assertEqual(len(list(self.share.iterdir())), 1)
+
+    def test_wrong_files_are_refused(self) -> None:
+        (self.share / strava_upload.NAME).write_bytes(b"previous")
+        for data in (self._zip("photos/cat.jpg"), b"not a zip"):
+            with self.assertRaises(strava_upload.UploadError):
+                strava_upload.add_piece(self.ID, 0, len(data), data)
+        with self.assertRaises(strava_upload.UploadError):
+            strava_upload.add_piece("../../etc/x", 0, 3, b"abc")
+        # The export that was there is untouched, and nothing is left behind.
+        self.assertEqual([p.read_bytes() for p in self.share.iterdir()], [b"previous"])
 
 
 class ExcludeListTests(unittest.TestCase):

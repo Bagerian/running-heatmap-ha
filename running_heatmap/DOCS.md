@@ -4,8 +4,11 @@
 
 1. On the Strava website, open **Settings > My Account > Download or Delete Your Account** and choose **Request Your Archive**. This does not delete anything.
 2. Strava emails you a link to a ZIP file. Download it and don't unpack it.
-3. Copy the ZIP into the `running-heatmap` folder inside Home Assistant's `share` folder, for example with the **Samba share** app.
-4. Open the heatmap and press **Update now**.
+3. Open the heatmap, go to **Import test** and press **Upload Strava ZIP**. The app reads it straight away.
+
+If you prefer, copy the ZIP into the `running-heatmap` folder inside Home Assistant's `share` folder yourself, for example with the **Samba share** app, and press **Update now**.
+
+To add newer activities later, request a new archive and upload that. The newest export replaces the previous one, and activities already read are passed over.
 
 The **Import test** page says how many activities were found in the export. The export can be in any language.
 
@@ -78,7 +81,7 @@ Press **Update now** afterwards to redraw the map.
 
 Routes that stay within 200 m and are under 400 m long are left out as well, and so is anything that stays within 100 m, because these are usually indoor sessions where the GPS wandered. A walk that goes up the road and back is long enough to stay on the map. They are listed under **Import test → Left out** as "Too short (under 200 m)". To show a real one, such as a very short walk, tick it and press **Include selected**, then **Update now**.
 
-Deleted by mistake? Open **Import test**, find it under **Left out** and press **Restore**, then **Update now**. A Strava activity can only come back while your Strava export ZIP is in the share folder.
+Deleted by mistake? Open **Import test**, find it under **Left out** and press **Restore**, then **Update now**. A Strava activity can only come back while your Strava export ZIP is in the share folder; if you deleted it, upload it again.
 
 ## If something goes wrong
 
