@@ -6,12 +6,14 @@ import sys
 import httpx
 
 import ha_options
+import ha_settings
 from heatmap import configure_logging
 from heatmap import run
 from heatmap.sources.garmin import GarminBusyError
 
 RETRY_SOON = 75  # exit code: temporary problem, the server retries in an hour
 
+ha_settings.migrate()
 options = ha_options.load_options()
 ha_options.apply_environment(options)
 config = ha_options.build_config(options)

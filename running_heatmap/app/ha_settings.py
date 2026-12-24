@@ -8,19 +8,21 @@ presses Show.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import threading
+import time
 
 import httpx
+
+import ha_options
 
 log = logging.getLogger(__name__)
 
 URL = os.environ.get("HEATMAP_SUPERVISOR_URL") or "http://supervisor"
 SECRET = {"garmin_api_key", "stadia_api_key"}
-NAMES = SECRET | {
-    "garmin_key_created", "garmin_key_valid", "records_from", "new_record_days", "goal_year_km", "goal_month_km",
-    "goal_week_km", "goal_week_runs", "update_every_hours", "max_detail", "include_walks", "include_rides",
-}  # fmt: skip
+NAMES = set(ha_options.FIELDS)
 
 
 class SettingsError(Exception):
@@ -42,14 +44,51 @@ def _call(method: str, path: str, body: dict | None = None, timeout: float = 20)
     return answer.get("data") or {}
 
 
-def _stored() -> dict:
+def _raw() -> dict:
     return _call("GET", "/addons/self/info").get("options") or {}
+
+
+def _stored() -> dict:
+    return ha_options.flatten(_raw())
+
+
+def _store(flat: dict) -> None:
+    _call("POST", "/addons/self/options", {"options": ha_options.grouped(flat)})
+
+
+def migrate() -> None:
+    """Move settings saved before 2.20.0 into their groups.
+
+    Home Assistant still has them after the update, but leaves them out of
+    options.json, as they are no longer in config.yaml.
+    """
+    if not os.environ.get("SUPERVISOR_TOKEN"):
+        return
+    for attempt in range(1, 7):
+        try:
+            raw = _raw()
+            if not NAMES & set(raw):
+                return
+            flat = ha_options.flatten(raw)
+            _store(flat)
+            break
+        except SettingsError as err:
+            log.warning("Could not move the settings to their groups (try %d): %s", attempt, err)
+            time.sleep(5)
+    else:
+        return  # the next start or update tries again
+    # Home Assistant writes this file only when the app starts.
+    tmp = ha_options.OPTIONS_PATH.with_name("options.json.tmp")
+    tmp.write_text(json.dumps(ha_options.grouped(flat)))
+    tmp.replace(ha_options.OPTIONS_PATH)
+    if any(str(value).startswith("!secret ") for value in flat.values()):
+        threading.Timer(15, restart).start()  # only Home Assistant can look those up
 
 
 def read() -> dict:
     """Current settings. A key is only True (set) or False."""
     options = _stored()
-    return {k: bool(v) if k in SECRET else v for k, v in options.items() if k in NAMES}
+    return {k: bool(v) if k in SECRET else v for k, v in options.items()}
 
 
 def key(name: str) -> str:
@@ -64,7 +103,7 @@ def save(changes: dict) -> None:
     if not changes or not set(changes) <= NAMES:
         raise SettingsError("Those settings can't be changed.")
     changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
-    _call("POST", "/addons/self/options", {"options": _stored() | changes})
+    _store(_stored() | changes)
 
 
 def restart() -> None:

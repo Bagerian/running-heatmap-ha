@@ -571,39 +571,74 @@ class GarminKeyTests(unittest.TestCase):
 
 
 class SettingsTests(unittest.TestCase):
-    def test_keys_stay_hidden_and_other_settings_are_kept(self) -> None:
-        stored = {"garmin_api_key": "secret-1", "stadia_api_key": "!secret stadia", "max_detail": 15, "other": 1}
-        sent = []
+    def _supervisor(self, stored: dict) -> list:
+        """Answers like Home Assistant and returns what the app saves."""
+        sent: list = []
 
         def request(method: str, url: str, **kwargs: object) -> httpx.Response:
             if method == "POST":
                 sent.append(kwargs["json"]["options"])
             return httpx.Response(200, json={"result": "ok", "data": {"options": stored}})
 
-        with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "t"}), patch.object(httpx, "request", request):
-            shown = ha_settings.read()
-            self.assertEqual(shown, {"garmin_api_key": True, "stadia_api_key": True, "max_detail": 15})
-            self.assertEqual(ha_settings.key("garmin_api_key"), "secret-1")
+        for p in (patch.dict("os.environ", {"SUPERVISOR_TOKEN": "t"}), patch.object(httpx, "request", request)):
+            p.start()
+            self.addCleanup(p.stop)
+        return sent
+
+    def test_keys_stay_hidden_and_other_settings_are_kept(self) -> None:
+        stored = {"garmin": {"api_key": "secret-1"}, "map": {"stadia_api_key": "!secret stadia", "detail": 15}}
+        sent = self._supervisor(stored)
+        self.assertEqual(ha_settings.read(), {"garmin_api_key": True, "stadia_api_key": True, "max_detail": 15})
+        self.assertEqual(ha_settings.key("garmin_api_key"), "secret-1")
+        with self.assertRaises(ha_settings.SettingsError):
+            ha_settings.key("other")
+        ha_settings.save({"max_detail": 14})
+        self.assertEqual(sent, [{"garmin": stored["garmin"], "map": stored["map"] | {"detail": 14}}])
+        for wrong in ({}, {"boot": "manual"}):
             with self.assertRaises(ha_settings.SettingsError):
-                ha_settings.key("other")
-            ha_settings.save({"max_detail": 14})
-            self.assertEqual(sent, [stored | {"max_detail": 14}])
-            for wrong in ({}, {"boot": "manual"}):
-                with self.assertRaises(ha_settings.SettingsError):
-                    ha_settings.save(wrong)
+                ha_settings.save(wrong)
+
+    def test_settings_without_groups_are_moved(self) -> None:
+        # Home Assistant adds the new defaults to what the user saved before.
+        stored = {
+            "garmin": {"api_key": "", "key_valid": "1 year"}, "map": {"detail": 15, "include_walks": False},
+            "garmin_api_key": "k", "include_walks": True, "goal_year_km": 0, "garmin_key_created": None,
+        }  # fmt: skip
+        sent = self._supervisor(stored)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "options.json"
+            path.write_text("{}")
+            with patch.object(ha_options, "OPTIONS_PATH", path):
+                ha_settings.migrate()
+                options = ha_options.load_options()
+        self.assertEqual(
+            sent,
+            [{"garmin": {"api_key": "k", "key_valid": "1 year"}, "goals": {"year_km": 0},
+              "map": {"include_walks": True, "detail": 15}}],
+        )  # fmt: skip
+        self.assertEqual((options["garmin_api_key"], options["include_walks"], options["max_detail"]), ("k", True, 15))
+
+    def test_nothing_to_move(self) -> None:
+        sent = self._supervisor({"garmin": {"api_key": "k"}})
+        ha_settings.migrate()
+        self.assertEqual(sent, [])
 
     def test_settings_match_the_app_configuration(self) -> None:
-        self.assertEqual(ha_settings.NAMES, set(self._options()))
         page = (Path(ha_settings.__file__).parent / "settings.html").read_text()
-        for name in ha_settings.NAMES:
+        for name in ha_options.FIELDS:
             self.assertIn(f'["{name}", ', page)
-
-    def _options(self) -> list[str]:
         path = Path(ha_settings.__file__).parent.parent / "config.yaml"
         if not path.exists():  # not part of the installed app
             self.skipTest("config.yaml not here")
-        block = path.read_text().split("\noptions:\n")[1].split("\nschema:")[0]
-        return [line.split(":")[0].strip() for line in block.splitlines()]
+        options, schema = path.read_text().split("\noptions:\n")[1].split("\nschema:\n")
+        for block in (options, schema):
+            found, group = [], ""
+            for line in block.splitlines():
+                if line.startswith("    "):
+                    found.append((group, line.split(":")[0].strip()))
+                else:
+                    group = line.strip().rstrip(":")
+            self.assertEqual(found, list(ha_options.FIELDS.values()))
 
 
 class UploadTests(unittest.TestCase):

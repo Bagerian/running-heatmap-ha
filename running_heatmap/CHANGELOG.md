@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.20.0
+
+- The options on the app's Configuration tab in Home Assistant are now sorted into the same four groups as the heatmap's Settings tab: Garmin Connect, Running goals, Records and Map. They also have the same names, order and texts. Your saved settings are moved over by themselves.
+
 ## 2.19.0
 
 - Map: the options, filter and legend have a new look that matches the Settings tab, with dropdowns instead of long lists.
