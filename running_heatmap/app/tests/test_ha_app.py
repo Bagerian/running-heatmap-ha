@@ -544,6 +544,14 @@ class OptionsTests(unittest.TestCase):
                 self.assertEqual(RouteStore(data / "routes").state("s-1.gpx.gz"), OK)
 
 
+class RecordsFromTests(unittest.TestCase):
+    def test_day_month_or_nothing(self) -> None:
+        for text, day in (
+            ("2026-05", date(2026, 5, 1)), ("2026-05-14", date(2026, 5, 14)), ("", date.min), ("2026-02-31", date.min),
+        ):  # fmt: skip
+            self.assertEqual(Config(records_from=text).records_since(), day)
+
+
 class GarminKeyTests(unittest.TestCase):
     def test_key_expiry(self) -> None:
         def key(created: str, valid: str, today: date, api_key: str = "k") -> dict | None:

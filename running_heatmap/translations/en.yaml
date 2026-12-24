@@ -10,7 +10,7 @@ configuration:
     description: The same choice you made on the Garmin Connect website when you created the key.
   records_from:
     name: Records from
-    description: Personal records and speed stats only use runs from this month on, for example 2026-05. Older recordings can be less accurate. Leave empty to use all runs.
+    description: Personal records and speed stats only use runs from this day on, for example 2026-05-01. Older recordings can be less accurate. Leave empty to use all runs.
   new_record_days:
     name: New record for (days)
     description: How many days a record is marked as new on the Records page, counted from the day of the activity. 0 turns the marking off.

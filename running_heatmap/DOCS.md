@@ -32,7 +32,7 @@ With the date filled in, the heatmap reminds you three weeks before the key expi
 | Garmin API key | Turns on the import of new activities. |
 | Garmin key created on | The day you created the key, for example `2026-12-24`. Turns on the reminder before it expires. Empty means no reminder. |
 | Garmin key valid for | How long the key lasts: 30 days, 90 days, 180 days or 1 year, as chosen on the Garmin website. |
-| Records from | Month from which runs count for personal records and speed stats, for example `2026-05`. Empty uses all runs. |
+| Records from / Count runs from | Day from which runs count for personal records and speed stats, for example `2026-05-01`. Empty, the default, uses all runs. |
 | New record for (days) | How long a record is marked as new on the Records page, counted from the day of the activity. `0` turns it off. Default 14. |
 | Goal for the year / per month / per week (km), Runs per week | Running goals shown at the top of the Records page. `0` means no goal. |
 | Update every (hours) | How often to check for new activities. `0` turns the schedule off. |
@@ -44,7 +44,7 @@ Change them in the heatmap under **Settings**: **Save and restart** applies them
 
 ## Records
 
-The **Records** page shows your best efforts, speed stats, charts and fun stats. Records are for runs only. Personal records and speed stats use runs from the **Records from** month on, because older recordings can be less accurate. Longest run, longest time on feet, most climbing, the charts and the fun stats use all runs.
+The **Records** page shows your best efforts, speed stats, charts and fun stats. Records are for runs only. Personal records and speed stats use runs from the **Count runs from** day on, if you set one, because older recordings can be less accurate. Longest run, longest time on feet, most climbing, the charts and the fun stats use all runs.
 
 Records set in the last 14 days are marked as new: the card glows green, a new best gets a green trophy with "NEW", and a new 2nd to 5th place gets a green row. Change the number of days with **New record for (days)**.
 

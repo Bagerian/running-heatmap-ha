@@ -47,7 +47,7 @@ _LENGTHS = [
 def build(config: Config) -> dict:
     acts = activities(config)
     runs = [a for a in acts if a["run"]]
-    since = date.fromisoformat(f"{config.records_from}-01") if config.records_from else date.min
+    since = config.records_since()
     recent = [a for a in acts if a["day"] >= since]
     recent_runs = [a for a in recent if a["run"]]
     return {

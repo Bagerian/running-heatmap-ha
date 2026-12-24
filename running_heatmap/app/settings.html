@@ -58,7 +58,7 @@ const GROUPS = [
     ["goal_week_runs", "Runs each week", "number", { min: 0, max: 21, step: 1, unit: "" }, "Shown at the top of the Records page. 0 means no goal."],
   ]],
   ["Records", [
-    ["records_from", "Count runs from", "text", { pattern: "\\d{4}-(0[1-9]|1[0-2])", placeholder: "2026-05", maxlength: 7 }, "Year and month. Older recordings can be less accurate. Leave empty to use all runs."],
+    ["records_from", "Count runs from", "date", {}, "For personal records and speed stats, as older recordings can be less accurate. Leave empty to use all runs."],
     ["new_record_days", "Mark new records for", "number", { min: 0, max: 365, step: 1, unit: "days" }, "Counted from the day of the activity. 0 turns the marking off."],
   ]],
   ["Map", [
@@ -139,6 +139,8 @@ async function load() {
     const d = await (await fetch("api/settings")).json();
     if (d.error) { say(d.error, "bad"); return false; }
     saved = d.settings;
+    // Set as a month before 2.18.1: show its first day.
+    if (/^\d{4}-\d\d$/.test(saved.records_from || "")) saved.records_from += "-01";
     show();
     return true;
   } catch { say("The settings could not be loaded. Reload the page to try again.", "bad"); return false; }

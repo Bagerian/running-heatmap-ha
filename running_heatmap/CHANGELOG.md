@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.1
+
+- Settings: **Count runs from** now has a date picker, so you can choose an exact day. It is empty by default, which counts all runs. If your Records page suddenly shows older runs, set your date again under Settings.
+
 ## 2.18.0
 
 - New **Settings** tab in the heatmap with all the app's settings. **Save and restart** applies them by itself. Saved API keys are never shown. The Configuration tab in Home Assistant still works and shows the same settings.

@@ -4,6 +4,7 @@ import json
 import os
 from dataclasses import dataclass
 from dataclasses import field
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -96,7 +97,7 @@ class Config:
     activity_type_profiles: dict[str, list[str]] | None = None
 
     # --- Records and goals --------------------------------------------------
-    # Records and speed stats only use runs from this month on ("2026-05").
+    # Records and speed stats only use runs from this day ("2026-05-01") or month ("2026-05") on.
     # Older recordings may be too inaccurate. Empty = all.
     records_from: str = ""
     # Records set in the last this many days are marked as new. 0 = never.
@@ -137,6 +138,14 @@ class Config:
     # dates more of the viridis range. Useful when the date range spans many
     # years but most activity is recent. 1.0 = linear.
     recency_gamma: float = 3.0
+
+    def records_since(self) -> date:
+        """First day whose runs count for records."""
+        text = self.records_from
+        try:
+            return date.fromisoformat(text if len(text) > len("2026-05") else f"{text}-01")
+        except ValueError:  # empty, or a day that doesn't exist
+            return date.min
 
     # --- Path helpers -------------------------------------------------------
 

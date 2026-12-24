@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
-from datetime import date
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -105,7 +104,7 @@ def _best_two_years(acts: list[dict], year: int, distance: str) -> dict | None:
 
 def _new_bests(config: Config, acts: list[dict], year: int) -> int:
     """How often a run this year beat the best time so far over a distance."""
-    since = date.fromisoformat(f"{config.records_from}-01") if config.records_from else date.min
+    since = config.records_since()
     best: dict[str, float] = {}
     count = 0
     for a in acts:
